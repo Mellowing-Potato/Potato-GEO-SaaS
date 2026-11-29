@@ -40,6 +40,15 @@ class AiVisibilityRun extends Model
         'batch_id',
         'question_index',
         'question',
+        'question_set_id',
+        'question_set_version_id',
+        'question_item_key',
+        'intent_tier',
+        'is_branded',
+        'sample_no',
+        'planned_samples',
+        'locale',
+        'config_version',
         'status',
         'provider',
         'model',
@@ -65,6 +74,11 @@ class AiVisibilityRun extends Model
     {
         return [
             'question_index' => 'integer',
+            'question_set_id' => 'integer',
+            'question_set_version_id' => 'integer',
+            'is_branded' => 'boolean',
+            'sample_no' => 'integer',
+            'planned_samples' => 'integer',
             'upstream_cost_fen' => 'float',
             'prompt_tokens' => 'integer',
             'completion_tokens' => 'integer',
@@ -92,6 +106,16 @@ class AiVisibilityRun extends Model
     public function sources(): HasMany
     {
         return $this->hasMany(AiVisibilitySource::class, 'run_id');
+    }
+
+    public function questionSet(): BelongsTo
+    {
+        return $this->belongsTo(AiVisibilityQuestionSet::class, 'question_set_id');
+    }
+
+    public function questionSetVersion(): BelongsTo
+    {
+        return $this->belongsTo(AiVisibilityQuestionSetVersion::class, 'question_set_version_id');
     }
 
     public function isTerminal(): bool

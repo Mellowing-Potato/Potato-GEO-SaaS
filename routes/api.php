@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AiVisibilityController;
+use App\Http\Controllers\Api\V1\AiVisibilityQuestionSetController;
 use App\Http\Controllers\Api\V1\VisibilityRunClaimController;
 use App\Http\Controllers\Api\V1\AnalyticsController;
 use App\Http\Controllers\Api\V1\ApiTokenController;
@@ -355,6 +356,24 @@ Route::prefix('v1')
             ->middleware('can:project:view', 'scope:projects:read');
 
         Route::get('visibility/question-suggestions', [AiVisibilityController::class, 'questionSuggestions'])
+            ->middleware('can:project:view', 'scope:projects:read');
+
+        Route::get('visibility/question-sets', [AiVisibilityQuestionSetController::class, 'index'])
+            ->middleware('can:project:view', 'scope:projects:read');
+        Route::post('visibility/question-sets', [AiVisibilityQuestionSetController::class, 'store'])
+            ->middleware('can:project:create', 'scope:projects:write');
+        Route::get('visibility/question-sets/{questionSetId}', [AiVisibilityQuestionSetController::class, 'show'])
+            ->whereNumber('questionSetId')
+            ->middleware('can:project:view', 'scope:projects:read');
+        Route::match(['put', 'patch'], 'visibility/question-sets/{questionSetId}', [AiVisibilityQuestionSetController::class, 'update'])
+            ->whereNumber('questionSetId')
+            ->middleware('can:project:create', 'scope:projects:write');
+
+        Route::get('visibility/cohorts-summary', [AiVisibilityController::class, 'cohortsSummary'])
+            ->middleware('can:project:view', 'scope:projects:read');
+        Route::get('visibility/batches/{batchId}/export/{format?}', [AiVisibilityController::class, 'exportBatch'])
+            ->where('batchId', '[A-Za-z0-9_-]+')
+            ->where('format', 'csv|json')
             ->middleware('can:project:view', 'scope:projects:read');
 
         // ⚠️ 不用隐式绑定：SubstituteBindings（api 组）先于 IdentifyTenant（路由级）

@@ -3,6 +3,8 @@
 namespace App\Services\Geo\AiVisibility;
 
 use App\Jobs\RunAiVisibilityJob;
+use App\Models\AiVisibilityQuestionSetItem;
+use App\Models\AiVisibilityQuestionSetVersion;
 use App\Models\AiVisibilityRun;
 use App\Models\AiVisibilitySource;
 use App\Models\ModelCallLog;
@@ -60,6 +62,80 @@ final class AiVisibilityService
         }
 
         return ['batch_id' => $batchId, 'runs' => $runs];
+    }
+
+    /**
+     * GEO-07：按已确认的不可变问集版本与重复采样次数创建可比采样批次。
+     * 每个样本（题目 × sample_no = 1..K）独立创建 run、独立入队并共享冻结连接快照，
+     * 绝不把未知状态请求伪装成重复采样重发。
+     *
+     * @return array{batch_id: string, config_version: string, runs: list<AiVisibilityRun>}
+     */
+    public function createCohortRuns(
+        int $userId,
+        int $projectId,
+        AiVisibilityQuestionSetVersion $version,
+        int $sampleCount,
+    ): array {
+        $batchId = (string) Str::uuid();
+        $connectionSnapshot = $this->config->snapshot();
+        $locale = trim((string) $version->locale) !== '' ? trim((string) $version->locale) : 'zh-CN';
+        $configVersion = $this->config->configVersion($connectionSnapshot, $locale);
+        $items = $version->relationLoaded('items')
+            ? $version->items->sortBy('sort_order')->values()
+            : $version->items()->orderBy('sort_order')->orderBy('id')->get();
+
+        $runs = DB::transaction(function () use (
+            $userId,
+            $projectId,
+            $batchId,
+            $version,
+            $items,
+            $sampleCount,
+            $locale,
+            $connectionSnapshot,
+            $configVersion,
+        ): array {
+            $created = [];
+            $questionIndex = 0;
+            foreach ($items as $item) {
+                /** @var AiVisibilityQuestionSetItem $item */
+                for ($sampleNo = 1; $sampleNo <= $sampleCount; $sampleNo++) {
+                    $created[] = AiVisibilityRun::query()->create([
+                        'project_id' => $projectId,
+                        'user_id' => $userId,
+                        'batch_id' => $batchId,
+                        'question_index' => $questionIndex++,
+                        'question' => $item->question,
+                        'question_set_id' => $version->question_set_id,
+                        'question_set_version_id' => $version->id,
+                        'question_item_key' => $item->item_key,
+                        'intent_tier' => $item->intent_tier,
+                        'is_branded' => (bool) $item->is_branded,
+                        'sample_no' => $sampleNo,
+                        'planned_samples' => $sampleCount,
+                        'locale' => $locale,
+                        'config_version' => $configVersion,
+                        'status' => AiVisibilityRun::STATUS_PENDING,
+                        'provider' => $connectionSnapshot['provider'] ?? $this->config->providerName(),
+                        'model' => $connectionSnapshot['model'] ?? '',
+                        'model_connection_snapshot' => $connectionSnapshot,
+                    ]);
+                }
+            }
+
+            return $created;
+        });
+
+        foreach ($runs as $run) {
+            RunAiVisibilityJob::dispatch($run->id, $run->tenant_id);
+        }
+
+        return [
+            'batch_id' => $batchId,
+            'config_version' => $configVersion,
+            'runs' => $runs,
+        ];
     }
 
     /**
@@ -235,6 +311,15 @@ final class AiVisibilityService
             $lines[] = '- 完成时间：'.$run->completed_at->copy()->timezone('Asia/Shanghai')->format('Y-m-d H:i:s').'（北京时间，UTC+8）';
         }
         $lines[] = '- 模型：'.$run->model;
+        if ($run->question_set_version_id !== null) {
+            $lines[] = '- 固定问集版本：#'.$run->question_set_version_id.($run->locale ? '（'.$run->locale.'）' : '');
+            $lines[] = '- 采样轮次：第 '.($run->sample_no ?? 1).'/'.($run->planned_samples ?? 1).' 次';
+            $lines[] = '- 问题分层：'.($run->is_branded ? '含品牌提示词（branded）' : '非品牌提示词（unbranded）')
+                .($run->intent_tier ? ' · '.$run->intent_tier : '');
+            if ($run->config_version) {
+                $lines[] = '- 配置版本：'.$run->config_version;
+            }
+        }
         $lines[] = '';
 
         $queries = $run->searchQueries();

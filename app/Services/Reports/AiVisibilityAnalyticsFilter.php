@@ -29,6 +29,7 @@ final class AiVisibilityAnalyticsFilter
                 AiVisibilityRun::STATUS_RUNNING,
                 AiVisibilityRun::STATUS_COMPLETED,
                 AiVisibilityRun::STATUS_FAILED,
+                AiVisibilityRun::STATUS_RECONCILIATION_REQUIRED,
             ], true)) {
                 $query->where('status', $status);
             }
@@ -36,6 +37,18 @@ final class AiVisibilityAnalyticsFilter
 
         if ($projectId = (int) $request->query('project_id', 0)) {
             $query->where('project_id', $projectId);
+        }
+
+        if ($questionSetId = (int) $request->query('question_set_id', 0)) {
+            $query->where('question_set_id', $questionSetId);
+        }
+
+        if ($questionSetVersionId = (int) $request->query('question_set_version_id', 0)) {
+            $query->where('question_set_version_id', $questionSetVersionId);
+        }
+
+        if ($configVersion = trim((string) $request->query('config_version', ''))) {
+            $query->where('config_version', $configVersion);
         }
 
         if ($batchId = trim((string) $request->query('batch_id', ''))) {
