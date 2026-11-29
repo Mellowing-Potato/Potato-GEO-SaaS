@@ -32,6 +32,7 @@ class KnowledgeDocument extends Model
         'error_message',
         'metadata',
         'purge_epoch',
+        'embedding_generation',
     ];
 
     protected $casts = [
@@ -39,17 +40,18 @@ class KnowledgeDocument extends Model
         'file_size' => 'integer',
         'chunk_count' => 'integer',
         'purge_epoch' => 'integer',
+        'embedding_generation' => 'integer',
     ];
 
     protected static function booted(): void
     {
         static::creating(function (KnowledgeDocument $document): void {
-            if ($document->purge_epoch !== null) {
-                return;
-            }
             $tenantId = $document->tenant_id ?: (TenantContext::has() ? TenantContext::id() : null);
-            if ($tenantId && Schema::hasColumn('tenants', 'knowledge_purge_epoch')) {
+            if ($document->purge_epoch === null && $tenantId && Schema::hasColumn('tenants', 'knowledge_purge_epoch')) {
                 $document->purge_epoch = (int) (Tenant::query()->whereKey($tenantId)->value('knowledge_purge_epoch') ?? 0);
+            }
+            if ($document->embedding_generation === null && $tenantId && Schema::hasColumn('tenants', 'active_embedding_generation')) {
+                $document->embedding_generation = max(1, (int) (Tenant::query()->whereKey($tenantId)->value('active_embedding_generation') ?? 1));
             }
         });
     }

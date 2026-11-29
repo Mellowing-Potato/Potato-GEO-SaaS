@@ -38,7 +38,7 @@ final class EmbeddingModelPolicy
         if ($hasMaterials && ! self::sameIdentity($stored, $identity)) {
             $model = is_array($stored) ? ($stored['model'] ?? '未知') : '未知';
             throw ValidationException::withMessages([
-                'model' => "当前知识库已用 {$model} 模型生成向量。更换模型前，请先删除知识库中的材料，再重新导入。",
+                'model' => "当前知识库已用 {$model} 模型生成向量。更换模型前，请先删除知识库中的材料，再重新导入。如需保留已有材料，请使用「更换向量模型并重建索引」。",
             ]);
         }
     }

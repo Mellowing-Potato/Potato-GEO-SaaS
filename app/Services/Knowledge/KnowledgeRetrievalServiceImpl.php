@@ -55,6 +55,9 @@ class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalContract
             }
             return [];
         }
+        $activeGeneration = \Illuminate\Support\Facades\Schema::hasColumn('tenants', 'active_embedding_generation')
+            ? max(1, (int) (\App\Models\Tenant::query()->whereKey($tenantId)->value('active_embedding_generation') ?? 1))
+            : 1;
 
         Log::info('Knowledge retrieval', [
             'query_sha256' => hash('sha256', $query),
@@ -172,16 +175,20 @@ class KnowledgeRetrievalServiceImpl implements KnowledgeRetrievalContract
             $embedResult['model'] ?? $savedReceipt['model'] ?? $embeddingKey->metadata['model'],
         );
 
-        // 2. Find nearest neighbors using pgvector
+        // 2. Find nearest neighbors strictly within the active generation and model identity
+        $hasGenerationColumns = \Illuminate\Support\Facades\Schema::hasColumn('knowledge_chunks', 'embedding_generation')
+            && \Illuminate\Support\Facades\Schema::hasColumn('knowledge_documents', 'embedding_generation');
         $baseQuery = KnowledgeChunk::query()
             ->where('tenant_id', $tenantId)
-            ->whereExists(function ($q) use ($tenantId, $projectId, $embeddingIdentity) {
+            ->when($hasGenerationColumns, fn ($q) => $q->where('knowledge_chunks.embedding_generation', $activeGeneration))
+            ->whereExists(function ($q) use ($tenantId, $projectId, $embeddingIdentity, $activeGeneration, $hasGenerationColumns) {
                 $q->selectRaw('1')->from('knowledge_documents')
                     ->join('knowledge_bases', 'knowledge_bases.id', '=', 'knowledge_documents.knowledge_base_id')
                     ->whereColumn('knowledge_documents.id', 'knowledge_chunks.document_id')
                     ->where('knowledge_documents.tenant_id', $tenantId)
-                    // A model can change while an old query is in flight after materials
-                    // are deleted/reimported. Never compare its vector with the new model.
+                    ->when($hasGenerationColumns, fn ($sub) => $sub->where('knowledge_documents.embedding_generation', $activeGeneration))
+                    // A model or generation can change while an old query is in flight.
+                    // Never compare its query vector with another model or generation.
                     ->where('knowledge_documents.metadata->embedding_identity->provider', $embeddingIdentity['provider'])
                     ->where('knowledge_documents.metadata->embedding_identity->model', $embeddingIdentity['model'])
                     ->where('knowledge_bases.tenant_id', $tenantId)

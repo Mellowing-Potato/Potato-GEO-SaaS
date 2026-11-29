@@ -5,10 +5,13 @@ namespace App\Services\Knowledge;
 use App\Exceptions\KnowledgeDocumentUnavailable;
 use App\Models\KnowledgeBase;
 use App\Models\KnowledgeChunk;
+use App\Models\KnowledgeChunkEmbedding;
 use App\Models\KnowledgeDocument;
+use App\Models\KnowledgeEmbeddingReindexRun;
 use App\Models\Tenant;
 use App\Support\TenantContext;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 use Throwable;
@@ -22,13 +25,20 @@ final class KnowledgeDeletion
         $tenantId = TenantContext::id();
         abort_unless((int) $base->tenant_id === $tenantId && (int) $document->tenant_id === $tenantId, 404);
         $this->lifecycle->workspaceShared($tenantId, function () use ($base, $document, $tenantId) {
+            $this->assertNoUnfinishedReindex($tenantId);
             $this->lifecycle->base($tenantId, (int) $base->id, function () use ($base, $document, $tenantId) {
                 $this->lifecycle->documents($tenantId, [(int) $document->id], function () use ($base, $document, $tenantId) {
                     $current = KnowledgeDocument::query()->where('tenant_id', $tenantId)
                         ->where('knowledge_base_id', $base->id)->findOrFail($document->id);
                     $current->update(['status' => 'deleting', 'error_message' => '材料正在删除；若清理未完成，请重试删除。']);
                     $this->removeFiles($current);
-                    DB::transaction(function () use ($current) {
+                    DB::transaction(function () use ($current, $tenantId) {
+                        if (Schema::hasTable('knowledge_chunk_embeddings')) {
+                            KnowledgeChunkEmbedding::withoutGlobalScopes()
+                                ->where('tenant_id', $tenantId)
+                                ->where('document_id', $current->id)
+                                ->delete();
+                        }
                         $current->chunks()->delete();
                         $current->delete();
                     });
@@ -42,6 +52,7 @@ final class KnowledgeDeletion
         $tenantId = TenantContext::id();
         abort_unless((int) $base->tenant_id === $tenantId, 404);
         $this->lifecycle->workspaceShared($tenantId, function () use ($base, $tenantId) {
+            $this->assertNoUnfinishedReindex($tenantId);
             $this->lifecycle->base($tenantId, (int) $base->id, function () use ($base, $tenantId) {
                 [$current, $documents] = DB::transaction(function () use ($base, $tenantId) {
                     // stageText may have returned inside an outer publish transaction.
@@ -59,7 +70,7 @@ final class KnowledgeDeletion
                 // released before disk cleanup; a busy document still aborts unchanged.
                 // All locks are acquired before the first state/file change. A live
                 // ingestion therefore rejects the whole deletion without partial work.
-                $this->lifecycle->documents($tenantId, $documents->modelKeys(), function () use ($current, $documents) {
+                $this->lifecycle->documents($tenantId, $documents->modelKeys(), function () use ($current, $documents, $tenantId) {
                     DB::transaction(function () use ($current, $documents) {
                         $current->update(['status' => 'deleting']);
                         foreach ($documents as $document) {
@@ -69,7 +80,14 @@ final class KnowledgeDeletion
                     foreach ($documents as $document) {
                         $this->removeFiles($document);
                     }
-                    DB::transaction(function () use ($current, $documents) {
+                    DB::transaction(function () use ($current, $documents, $tenantId) {
+                        $docIds = $documents->modelKeys();
+                        if ($docIds !== [] && Schema::hasTable('knowledge_chunk_embeddings')) {
+                            KnowledgeChunkEmbedding::withoutGlobalScopes()
+                                ->where('tenant_id', $tenantId)
+                                ->whereIn('document_id', $docIds)
+                                ->delete();
+                        }
                         foreach ($documents as $document) {
                             $document->chunks()->delete();
                             $document->delete();
@@ -125,6 +143,8 @@ final class KnowledgeDeletion
                     $disk = Storage::disk('local');
                     $tenantRoot = 'knowledge/'.$tenantId;
                     if ($documents->isEmpty() && ! $disk->directoryExists($tenantRoot)) {
+                        $this->cancelTenantReindexRuns($tenantId, '工作区知识材料已清空，向量索引重建已终止。');
+
                         return [
                             'already_empty' => true,
                             'purge_epoch' => (int) $tenant->knowledge_purge_epoch,
@@ -162,6 +182,7 @@ final class KnowledgeDeletion
                         $lockedTenant = Tenant::query()->whereKey($tenantId)->lockForUpdate()->firstOrFail();
                         $epoch = (int) $lockedTenant->knowledge_purge_epoch + 1;
                         $lockedTenant->update(['knowledge_purge_epoch' => $epoch]);
+                        $this->cancelTenantReindexRuns($tenantId, '工作区知识材料已清空，向量索引重建已终止。');
                         foreach ($documents as $document) {
                             $document->update([
                                 'status' => 'deleting',
@@ -178,8 +199,13 @@ final class KnowledgeDeletion
                     }
                     $this->removeTenantRoot($tenantId, $retryMessage);
 
-                    if ($documentIds !== []) {
-                        DB::transaction(function () use ($tenantId, $documentIds): void {
+                    DB::transaction(function () use ($tenantId, $documentIds): void {
+                        if (Schema::hasTable('knowledge_chunk_embeddings')) {
+                            KnowledgeChunkEmbedding::withoutGlobalScopes()
+                                ->where('tenant_id', $tenantId)
+                                ->delete();
+                        }
+                        if ($documentIds !== []) {
                             KnowledgeChunk::withoutGlobalScopes()
                                 ->where('tenant_id', $tenantId)
                                 ->whereIn('document_id', $documentIds)
@@ -188,8 +214,8 @@ final class KnowledgeDeletion
                                 ->where('tenant_id', $tenantId)
                                 ->whereIn('id', $documentIds)
                                 ->delete();
-                        }, attempts: 3);
-                    }
+                        }
+                    }, attempts: 3);
 
                     return [
                         'already_empty' => false,
@@ -202,6 +228,37 @@ final class KnowledgeDeletion
                 }
             ));
         });
+    }
+
+    private function assertNoUnfinishedReindex(int $tenantId): void
+    {
+        if (Schema::hasTable('knowledge_embedding_reindex_runs')
+            && KnowledgeEmbeddingReindexRun::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->whereIn('status', KnowledgeEmbeddingReindexRun::UNFINISHED_STATUSES)
+                ->exists()) {
+            throw new KnowledgeDocumentUnavailable('当前工作区正在切换向量模型并重建索引，请等待重建完成、取消重建或使用工作区一键清空。');
+        }
+    }
+
+    private function cancelTenantReindexRuns(int $tenantId, string $reason): void
+    {
+        if (Schema::hasTable('knowledge_embedding_reindex_runs')) {
+            KnowledgeEmbeddingReindexRun::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->whereIn('status', KnowledgeEmbeddingReindexRun::UNFINISHED_STATUSES)
+                ->update([
+                    'status' => KnowledgeEmbeddingReindexRun::STATUS_CANCELLED,
+                    'encrypted_api_key' => null,
+                    'finished_at' => now(),
+                    'error_message' => $reason,
+                ]);
+        }
+        if (Schema::hasTable('knowledge_chunk_embeddings')) {
+            KnowledgeChunkEmbedding::withoutGlobalScopes()
+                ->where('tenant_id', $tenantId)
+                ->delete();
+        }
     }
 
     /** @return list<string> */

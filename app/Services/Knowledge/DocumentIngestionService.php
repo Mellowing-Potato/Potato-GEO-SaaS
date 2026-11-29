@@ -1147,11 +1147,13 @@ class DocumentIngestionService
                 throw new IngestionFailure('入库批次已变更，请核对这份材料的状态。');
             }
             if ($error === null) {
+                $docGeneration = max(1, (int) ($current->embedding_generation ?? 1));
                 foreach ($batch as $i => $text) {
                     $title = preg_match('/^#+\s+(.+)$/m', $text, $m) ? trim($m[1]) : null;
                     KnowledgeChunk::create(['tenant_id' => $document->tenant_id, 'document_id' => $document->id,
                         'chunk_index' => $offset + $i, 'content' => $text, 'section_title' => $title,
-                        'token_count' => (int) ceil(mb_strlen($text) / 4), 'embedding' => $embeddings[$i]]);
+                        'token_count' => (int) ceil(mb_strlen($text) / 4), 'embedding' => $embeddings[$i],
+                        'embedding_generation' => $docGeneration]);
                 }
             }
             $meta['embedding_batches'][$key] = $state;

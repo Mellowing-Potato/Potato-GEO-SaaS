@@ -183,7 +183,15 @@ class AiProviderServiceImpl implements AiProviderContract
     public function embedBatch(array $texts, string $model = self::GEO_EMBED_MODEL, array $options = []): array
     {
         try {
-            $connection = $this->connections->resolve('embedding');
+            $override = $options['_target_connection'] ?? null;
+            if ($override instanceof ResolvedModelConnection) {
+                if (\App\Support\TenantContext::has() && $override->tenantId !== \App\Support\TenantContext::id()) {
+                    throw new ModelConnectionUnavailable('当前工作区没有此模型连接。');
+                }
+                $connection = $override;
+            } else {
+                $connection = $this->connections->resolve('embedding');
+            }
         } catch (ModelConnectionUnavailable $e) {
             return ['embeddings' => [], 'tokens' => 0, 'error' => $e->getMessage(), 'attempt_sent' => false,
                 'gateway' => ['pre_send_rejection' => true, 'request_sent' => false, 'status' => 'failed']];

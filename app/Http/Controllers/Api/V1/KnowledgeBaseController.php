@@ -74,10 +74,12 @@ class KnowledgeBaseController extends Controller
 
         $models = app(\App\Services\AI\ModelConfiguration::class);
         $vision = app(\App\Services\AI\ModelConnectionResolver::class)->availability('vision');
+        $reindexSummary = app(\App\Services\Knowledge\KnowledgeEmbeddingReindexService::class)->knowledgePanelSummary($tenantId);
         return response()->json($bases->toArray() + ['model_configuration' => [
             'embedding_configured' => $models->active('embedding') !== null,
             'vision_configured' => $vision['available'],
             'vision_message' => $vision['message'],
+            'embedding_reindex' => $reindexSummary,
         ]]);
     }
 

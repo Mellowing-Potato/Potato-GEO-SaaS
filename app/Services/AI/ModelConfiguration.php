@@ -2,7 +2,10 @@
 
 namespace App\Services\AI;
 
+use App\Exceptions\KnowledgeDocumentUnavailable;
+use App\Models\KnowledgeChunkEmbedding;
 use App\Models\KnowledgeDocument;
+use App\Models\KnowledgeEmbeddingReindexRun;
 use App\Models\Tenant;
 use App\Models\TenantAiKey;
 use App\Services\Outbound\OutboundRequestBlockedException;
@@ -11,6 +14,7 @@ use App\Services\Outbound\SafeOutboundHttpClient;
 use App\Support\TenantContext;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -85,31 +89,79 @@ final class ModelConfiguration
         return $data;
     }
 
+    public function assertEmbeddingDimensionProof(int $tenantId, array $data): string
+    {
+        $known = in_array($data['model'], config("ai-providers.{$data['provider']}.embedding_models", []), true)
+            && $data['base_url'] === config("ai-providers.{$data['provider']}.base_url");
+        $old = TenantAiKey::withoutGlobalScopes()->where('tenant_id', $tenantId)->where('slot', 'embedding')->first();
+        $fingerprint = $this->fingerprint($tenantId, $data);
+        $verified = $old && hash_equals((string) ($old->metadata['embedding_verification'] ?? ''), $fingerprint);
+        $proof = Cache::get('model-connection:'.($data['verification_token'] ?? ''));
+        if (! $known && ! $verified && (! is_string($proof) || ! hash_equals($fingerprint, $proof))) {
+            throw ValidationException::withMessages(['model' => '知识库只接受 1024 维向量。请先测试连接，确认模型支持 dimensions=1024 后再保存。']);
+        }
+
+        return $fingerprint;
+    }
+
+    public function validateEmbeddingTarget(int $tenantId, array $input): array
+    {
+        $data = $this->validate(array_replace($input, ['slot' => 'embedding']), $tenantId);
+        $data['fingerprint'] = $this->assertEmbeddingDimensionProof($tenantId, $data);
+
+        return $data;
+    }
+
     public function save(int $tenantId, array $input): TenantAiKey
     {
         $data = $this->validate($input, $tenantId);
 
         return DB::transaction(function () use ($tenantId, $data): TenantAiKey {
             $tenant = Tenant::query()->lockForUpdate()->findOrFail($tenantId);
+            $fingerprint = null;
             if ($data['slot'] === 'embedding') {
                 $identity = EmbeddingModelPolicy::identity($data['provider'], $data['model']);
                 app(EmbeddingModelPolicy::class)->assertChangeAllowed($tenant, $identity);
-                $known = in_array($data['model'], config("ai-providers.{$data['provider']}.embedding_models", []), true)
-                    && $data['base_url'] === config("ai-providers.{$data['provider']}.base_url");
-                $old = TenantAiKey::withoutGlobalScopes()->where('tenant_id', $tenantId)->where('slot', 'embedding')->first();
-                $fingerprint = $this->fingerprint($tenantId, $data);
-                $verified = $old && hash_equals((string) ($old->metadata['embedding_verification'] ?? ''), $fingerprint);
-                $proof = Cache::get('model-connection:'.($data['verification_token'] ?? ''));
-                if (! $known && ! $verified && (! is_string($proof) || ! hash_equals($fingerprint, $proof))) {
-                    throw ValidationException::withMessages(['model' => '知识库只接受 1024 维向量。请先测试连接，确认模型支持 dimensions=1024 后再保存。']);
-                }
+                $fingerprint = $this->assertEmbeddingDimensionProof($tenantId, $data);
+                $previousIdentity = $tenant->settings['knowledge_embedding_identity'] ?? null;
                 $settings = $tenant->settings ?? [];
                 $settings['knowledge_embedding_identity'] = $identity;
-                $tenant->update(['settings' => $settings]);
+                $updates = ['settings' => $settings];
+
+                if (! KnowledgeDocument::withoutGlobalScopes()->where('tenant_id', $tenantId)->exists()) {
+                    if (Schema::hasTable('knowledge_embedding_reindex_runs')) {
+                        KnowledgeEmbeddingReindexRun::withoutGlobalScopes()
+                            ->where('tenant_id', $tenantId)
+                            ->whereIn('status', KnowledgeEmbeddingReindexRun::UNFINISHED_STATUSES)
+                            ->update([
+                                'status' => KnowledgeEmbeddingReindexRun::STATUS_CANCELLED,
+                                'encrypted_api_key' => null,
+                                'finished_at' => now(),
+                                'error_message' => '工作区暂无材料，已直接保存新的向量模型配置。',
+                            ]);
+                    }
+                    if (Schema::hasTable('knowledge_chunk_embeddings')) {
+                        KnowledgeChunkEmbedding::withoutGlobalScopes()
+                            ->where('tenant_id', $tenantId)
+                            ->delete();
+                    }
+                    if ($previousIdentity !== null
+                        && ! EmbeddingModelPolicy::sameIdentity($previousIdentity, $identity)
+                        && Schema::hasColumn('tenants', 'active_embedding_generation')) {
+                        $nextGen = max(
+                            (int) ($tenant->active_embedding_generation ?? 1) + 1,
+                            (int) ($tenant->next_embedding_generation ?? 2),
+                        );
+                        $updates['active_embedding_generation'] = $nextGen;
+                        $updates['next_embedding_generation'] = $nextGen + 1;
+                    }
+                }
+
+                $tenant->update($updates);
             }
             $metadata = ['base_url' => $data['base_url'], 'model' => $data['model'], 'json_mode' => $data['json_mode']];
             if ($data['slot'] === 'embedding') {
-                $metadata += ['dimensions' => EmbeddingModelPolicy::DIMENSIONS, 'embedding_verification' => $this->fingerprint($tenantId, $data)];
+                $metadata += ['dimensions' => EmbeddingModelPolicy::DIMENSIONS, 'embedding_verification' => $fingerprint ?? $this->fingerprint($tenantId, $data)];
             }
 
             return TenantAiKey::withoutGlobalScopes()->updateOrCreate(
@@ -139,6 +191,13 @@ final class ModelConfiguration
     {
         return DB::transaction(function () use ($attributes): KnowledgeDocument {
             $tenant = Tenant::query()->lockForUpdate()->findOrFail($attributes['tenant_id']);
+            if (Schema::hasTable('knowledge_embedding_reindex_runs')
+                && KnowledgeEmbeddingReindexRun::withoutGlobalScopes()
+                    ->where('tenant_id', $tenant->id)
+                    ->whereIn('status', KnowledgeEmbeddingReindexRun::UNFINISHED_STATUSES)
+                    ->exists()) {
+                throw new KnowledgeDocumentUnavailable('当前工作区正在切换向量模型并重建索引，请等待重建完成或取消后再导入新材料。');
+            }
             $key = $this->active('embedding', $tenant->id);
             if (! $key) {
                 throw ValidationException::withMessages(['model' => '未配置向量模型']);
@@ -150,6 +209,9 @@ final class ModelConfiguration
             $tenant->update(['settings' => $settings]);
             $attributes['metadata'] = array_merge($attributes['metadata'] ?? [], ['embedding_identity' => $identity]);
             $attributes['purge_epoch'] = (int) ($tenant->knowledge_purge_epoch ?? 0);
+            if (Schema::hasColumn('tenants', 'active_embedding_generation')) {
+                $attributes['embedding_generation'] = max(1, (int) ($tenant->active_embedding_generation ?? 1));
+            }
 
             return KnowledgeDocument::create($attributes);
         });
@@ -176,6 +238,14 @@ final class ModelConfiguration
         $identity = EmbeddingModelPolicy::identity($key->provider, $key->metadata['model']);
         if (! EmbeddingModelPolicy::sameIdentity($document->metadata['embedding_identity'] ?? null, $identity)) {
             throw new \App\Exceptions\IngestionFailure('材料的向量模型与当前配置不一致，请删除这份材料后重新导入。');
+        }
+        if (Schema::hasColumn('tenants', 'active_embedding_generation')
+            && Schema::hasColumn('knowledge_documents', 'embedding_generation')) {
+            $activeGeneration = max(1, (int) (Tenant::query()->whereKey($document->tenant_id)->value('active_embedding_generation') ?? 1));
+            $docGeneration = max(1, (int) ($document->embedding_generation ?? 1));
+            if ($docGeneration !== $activeGeneration) {
+                throw new \App\Exceptions\IngestionFailure('材料的向量代际与当前活跃配置不一致，请删除这份材料后重新导入。');
+            }
         }
     }
 }
