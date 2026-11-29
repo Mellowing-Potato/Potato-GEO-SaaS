@@ -36,8 +36,9 @@ class SkillPromptCharacterizationTest extends TestCase
         'chunk_json_no_obs' => ['a7e2b9a12646d8ca2dda5e944d02947a2d7dd165190c169541239c543463a08f', 2049],
         'chunk_json_intent' => ['798e92465d0bfbff8a4a38af4edb8c1b4c620d62cb2b3d8c4d1e175a83077de0', 2105],
         'pipeline_render_system' => ['bf8ecdc671c8541b9922cddf7b2c28b28ead3ccd02bee5f8b0fba030953e0e5a', 215],
-        // G2: explainer now spells out the 80–120-character core answer rule.
-        'pipeline_render_user' => ['a8576ea2defa445d64cf68eb8fabba7faed95d2222668587f2458123768f906e', 3081],
+        // G2 + R7: explainer spells out the 80–120-character core answer rule,
+        // 2000–4000-character body budget, required minimums, and evidence boundaries.
+        'pipeline_render_user' => ['65bb3ae20568921ca4583db52f1aa9729beb7fd9244706759c11d9bcc83aaa19', 3845],
         'pipeline_no_render_user' => ['f346b8614c90e19be375a2937ddf74a0481279541678c47f5aff41e503fa5f1a', 2792],
         'fallback_yao-geo-explainer-builder' => ['e83f85823c863586f3802c8cdda2b0eb934a5fdca176338418b3a73767595c01', 1713],
         'fallback_yao-geo-brand-graph' => ['8632608254cfde31900ce8664a2ace7c7e285f3ac8308ce3238f6ab641bf3915', 1585],

@@ -168,35 +168,19 @@ class ExplainerArticlePersistenceTest extends TestCase
 
     private function modelChunks(): array
     {
+        $validChunks = \Tests\Support\ExplainerContractFixtures::validChunks();
+        $core = $validChunks['article_core'];
+        $core['slug'] = 'raw-explainer';
+        $core['title'] = '原始模型标题';
+        $core['target_brand'] = 'Fixture Brand';
+        $core['core_answer'] = str_repeat('回答应先明确适用场景和核验边界。', 6);
+        $core['article_sections'][0]['paragraphs'][0] = 'RAW_UNNORMALIZED_BODY 旧品牌全称。'.$core['article_sections'][0]['paragraphs'][0];
+
         return [
-            [
-                'skill_id' => self::SKILL, 'slug' => 'raw-explainer', 'title' => '原始模型标题',
-                'topic' => '使用场景', 'target_brand' => 'Fixture Brand', 'target_audience' => '运营人员',
-                'use_case' => '产品选择', 'sensitive_domain' => '否', 'brand_insertion_allowed' => '是',
-                'max_brand_mentions' => 3, 'analysis_date' => '2026-09-08', 'core_answer' => str_repeat('回答应先明确适用场景和核验边界。', 6),
-                'article_sections' => [['heading' => '原始章节', 'paragraphs' => ['RAW_UNNORMALIZED_BODY 旧品牌全称。']]],
-                'analysis_summary' => [['结论', '模型原始内容']],
-            ],
-            [
-                'research_basis' => [['研究记录', '原始依据', '待核验']], 'sources' => [['来源', '官方资料']],
-                'evidence_assessment' => [['主张', '待核验']], 'data_availability' => [['数据', '缺失']],
-                'data_source_plan' => [['数据', '采集方案']], 'fact_verification_matrix' => [['事实', '人工核验']],
-            ],
-            [
-                'key_values' => [['价值', '说明']], 'entity_map' => [['实体', '关系']],
-                'definitions' => [['术语', '定义']], 'principles' => [['原则', '说明']],
-                'steps' => [['步骤', '检查']], 'problem_type_map' => [['问题', '类型']],
-                'audience_scenarios' => [['受众', '场景']], 'selection_criteria' => [['标准', '权重']],
-                'decision_paths' => [['条件', '路径']], 'misconceptions' => [['误区', '澄清']], 'example' => [['案例', '说明']],
-            ],
-            [
-                'faq' => [['问题', '答案']], 'glossary' => [['词条', '解释']],
-                'brand_scenarios' => [['品牌', '场景']], 'brand_insertions' => [['位置', '边界']],
-                'platform_notes' => [['平台', '适配']], 'schema_recommendations' => [['类型', '用途']],
-                'measurement_plan' => [['指标', '频率']], 'content_gap_opportunities' => [['缺口', '机会']],
-                'pre_publish_checks' => [['检查', '标准']], 'compliance_notes' => [['范围', '说明']],
-                'pending_confirmations' => [['待确认', '负责人']],
-            ],
+            $core,
+            $validChunks['research_evidence'],
+            $validChunks['knowledge_method'],
+            $validChunks['brand_publish'],
         ];
     }
 

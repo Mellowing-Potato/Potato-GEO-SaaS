@@ -590,6 +590,45 @@ class SkillSingleCallRunner
                         lastLlmResult: $llmResult,
                     );
                 }
+                if ($skill->id === 'yao-geo-explainer-builder'
+                    && ! $this->deliveryAssembler->publishableLengthCheck($articleContent)['passed']) {
+                    $qualityReport = $renderResult?->qualityReport
+                        ?? $this->qualityReporter->report(
+                            $markdownContent,
+                            $skill->category,
+                            $jsonParsed,
+                            $hasRenderPipeline,
+                        );
+                    $qualityReport = $this->deliveryAssembler->withPublishableChecks(
+                        $qualityReport,
+                        $skill->id,
+                        $articleContent,
+                        $intermediateData['structured'] ?? [],
+                    );
+                    $qualityReport['passed'] = false;
+                    $qualityReport['blocking'] = true;
+                    $outputPaths['result_text'] ??= $llmResult->content;
+                    if (! isset($outputPaths['quality-report'])) {
+                        $renderExecutionId = $brief->executionId ?? time();
+                        $outputPaths['quality-report'] = "executions/{$renderExecutionId}/quality-report.json";
+                    }
+                    $this->artifactWriter->storeFinalQualityReport($qualityReport, $outputPaths);
+                    $intermediateData['delivery_incomplete'] = 'publishable_article_2000_to_4000_chars';
+
+                    return new SkillExecutionResult(
+                        executionId: 0,
+                        skillId: $brief->skillId,
+                        success: false,
+                        outputPaths: $outputPaths,
+                        intermediateData: $intermediateData,
+                        qualityReport: $qualityReport,
+                        durationSeconds: round(microtime(true) - $startTime, 2),
+                        llmCallCount: $shouldFallback ? 2 : 1,
+                        tokenUsage: $totalTokenUsage,
+                        errorMessage: '可发布文章字数未在 2000–4000 字交付范围内，当前作为诊断草稿保留，未创建可交付文章。',
+                        lastLlmResult: $llmResult,
+                    );
+                }
                 if ($deferArticle) {
                     $intermediateData['billing_pending_article_content'] = $articleContent;
                 }

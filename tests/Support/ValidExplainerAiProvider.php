@@ -16,11 +16,9 @@ class ValidExplainerAiProvider extends MockAiProvider
         }
 
         // The upstream skill source copy is not versioned here; fall back to the
-        // synthetic example kept with the tests when it is not installed.
+        // compliant synthetic contract fixture when it is not installed.
         $example = (new SkillAssetLoader)->loadExampleJson('yao-geo-explainer-builder')
-            ?? json_decode((string) file_get_contents(
-                dirname(__DIR__).'/fixtures/skills/yao-geo-explainer-builder/report_input.json'
-            ), true);
+            ?? ExplainerContractFixtures::validReport();
         if (! is_array($example)) {
             throw new \RuntimeException('The explainer renderer example is unavailable.');
         }

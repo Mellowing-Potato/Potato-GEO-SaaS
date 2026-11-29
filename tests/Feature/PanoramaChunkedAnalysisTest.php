@@ -904,68 +904,25 @@ class PanoramaChunkedAnalysisTest extends TestCase
 
     private function explainerCore(): array
     {
-        return [
-            'skill_id' => 'yao-geo-explainer-builder',
-            'slug' => 'acme-guide',
-            'title' => 'Acme 使用指南',
-            'topic' => 'AI 搜索',
-            'target_brand' => 'Acme',
-            'target_audience' => '中小企业运营',
-            'use_case' => '内容营销',
-            'sensitive_domain' => '否',
-            'brand_insertion_allowed' => '是',
-            'max_brand_mentions' => '3',
-            'analysis_date' => '2026-07-29',
-            'core_answer' => str_repeat('面向具体问题核对原始资料，清楚解释事实与适用边界，并给出读者可执行的下一步。', 3),
-            'article_sections' => [['引言', '正文一'], ['方法', '正文二']],
-            'analysis_summary' => [['结论', '摘要']],
-        ];
+        $chunk = \Tests\Support\ExplainerContractFixtures::validChunks()['article_core'];
+        $chunk['target_brand'] = 'Acme';
+
+        return $chunk;
     }
 
     private function explainerResearch(): array
     {
-        return [
-            'research_basis' => [['研究', '结论', '来源']],
-            'sources' => [['事实', '类型', 'url']],
-            'evidence_assessment' => [['主张', '成熟度', '来源']],
-            'data_availability' => [['数据', '可得性', '备注']],
-            'data_source_plan' => [['字段', '来源', '采集']],
-            'fact_verification_matrix' => [['事实', '核验', '状态']],
-        ];
+        return \Tests\Support\ExplainerContractFixtures::validChunks()['research_evidence'];
     }
 
     private function explainerMethod(): array
     {
-        return [
-            'key_values' => [['价值', '说明']],
-            'entity_map' => [['实体', '关系', '来源']],
-            'definitions' => [['术语', '定义']],
-            'principles' => [['原则', '说明']],
-            'steps' => [['步骤', '动作', '工具']],
-            'problem_type_map' => [['问题类型', '意图', '示例']],
-            'audience_scenarios' => [['受众', '场景', '需求']],
-            'selection_criteria' => [['标准', '权重']],
-            'decision_paths' => [['路径', '条件', '结论']],
-            'misconceptions' => [['误区', '澄清']],
-            'example' => [['示例', '说明']],
-        ];
+        return \Tests\Support\ExplainerContractFixtures::validChunks()['knowledge_method'];
     }
 
     private function explainerBrand(): array
     {
-        return [
-            'faq' => [['问题', '回答']],
-            'glossary' => [['词条', '解释']],
-            'brand_scenarios' => [['场景', '植入']],
-            'brand_insertions' => [['位置', '文案', '边界']],
-            'platform_notes' => [['平台', '适配']],
-            'schema_recommendations' => [['类型', '用途', '必填']],
-            'measurement_plan' => [['指标', '工具', '频率']],
-            'content_gap_opportunities' => [['缺口', '机会']],
-            'pre_publish_checks' => [['检查', '标准']],
-            'compliance_notes' => [['合规', '说明']],
-            'pending_confirmations' => [['待确认', '负责人']],
-        ];
+        return \Tests\Support\ExplainerContractFixtures::validChunks()['brand_publish'];
     }
 
     /**
