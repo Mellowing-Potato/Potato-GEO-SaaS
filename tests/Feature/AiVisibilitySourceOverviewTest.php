@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\TenantContext;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -24,11 +25,13 @@ class AiVisibilitySourceOverviewTest extends TestCase
     private Project $projectA;
     private Project $projectB;
     private array $runs;
+    private CarbonImmutable $anchorTime;
     private int $sequence = 0;
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->anchorTime = CarbonImmutable::now()->startOfSecond();
         config(['app.tenant_domain' => 'geo.example.test', 'geo.visibility_panel_enabled' => true]);
         Http::preventStrayRequests();
         $this->tenant = Tenant::create(['name' => '信源统计测试', 'subdomain' => 'source-overview', 'status' => 'active']);
@@ -139,7 +142,7 @@ class AiVisibilitySourceOverviewTest extends TestCase
             'batch_id' => (string) Str::uuid(), 'question_index' => 0, 'question' => $question, 'status' => $status,
             'prompt_tokens' => $prompt, 'completion_tokens' => $completion, 'metadata' => ['usage_available' => true],
         ]);
-        $run->forceFill(['created_at' => now()->subSeconds($this->sequence++)])->save();
+        $run->forceFill(['created_at' => $this->anchorTime->subSeconds($this->sequence++)])->save();
         for ($index = 1; $index <= $sources; $index++) {
             $this->source($run, $index);
         }
