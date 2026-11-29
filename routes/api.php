@@ -396,6 +396,10 @@ Route::prefix('v1')
         });
 
         // ─── 知识库（RAG） ───
+        Route::get('knowledge/workspace-purge-preview', [KnowledgeBaseController::class, 'workspacePurgePreview'])
+            ->middleware('can:project:delete', 'scope:knowledge:write');
+        Route::post('knowledge/workspace-purge', [KnowledgeBaseController::class, 'workspacePurge'])
+            ->middleware('can:project:delete', 'scope:knowledge:write');
         Route::get('knowledge-legacy', [\App\Http\Controllers\Api\V1\LegacyKnowledgeController::class, 'index'])->middleware('can:project:view', 'scope:knowledge:read');
         Route::post('knowledge-legacy/assign', [\App\Http\Controllers\Api\V1\LegacyKnowledgeController::class, 'assign'])->middleware('can:project:create', 'scope:knowledge:write');
         Route::get('knowledge-bases/stats', [KnowledgeBaseController::class, 'stats'])

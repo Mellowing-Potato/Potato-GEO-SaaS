@@ -194,7 +194,7 @@ final class EnterpriseKnowledgeDraftService
                     $content,
                     $metadata
                 );
-                IngestKnowledgeDocumentJob::dispatch(TenantContext::id(), (int) $document->id);
+                IngestKnowledgeDocumentJob::dispatch(TenantContext::id(), (int) $document->id, (int) $document->purge_epoch);
             } else {
                 $document = $this->ingestion->ingestText(
                     (int) $knowledgeBase->id,

@@ -694,40 +694,28 @@
     }
     hits.forEach((h) => {
       const card = document.createElement("div");
-
-
       const head = document.createElement("div");
-
       head.textContent = (h.document_title || "未命名文档") + (h.page ? ` · 第 ${h.page} 页` : "");
       card.appendChild(head);
-
       card.appendChild(searchTestScoreBar("向量分", h.vector_score));
       card.appendChild(searchTestScoreBar("相关分", h.relevance_score));
-
       if (h.section) {
         const sec = document.createElement("div");
-
         sec.textContent = `章节：${h.section}`;
         card.appendChild(sec);
       }
-
       const pre = document.createElement("pre");
-
       pre.textContent = h.content ?? "";
       card.appendChild(pre);
-
       host.appendChild(card);
     });
   }
 
   function searchTestScoreBar(label, score) {
     const wrap = document.createElement("div");
-
     const name = document.createElement("span");
-
     name.textContent = label;
     const track = document.createElement("div");
-
     const pct = Math.max(0, Math.min(1, Number(score) || 0)) * 100;
     const fill = document.createElement("div");
     // 色阶：高绿（黛绿 #3B7A57）/ 中琥珀 / 低红
@@ -737,7 +725,6 @@
     fill.style.cssText = `height:100%;width:${pct.toFixed(1)}%;background:${color};border-radius:4px;`;
     track.appendChild(fill);
     const val = document.createElement("span");
-
     val.textContent = (Number(score) || 0).toFixed(2);
     wrap.append(name, track, val);
     return wrap;
@@ -764,8 +751,17 @@
       setMessage(elements.knowledgeMessage, error.message || "删除失败。", "danger");
     }
   }
+
+  function requestWorkspaceKnowledgePurge() {
+    return GEO.openWorkspaceKnowledgePurge?.({
+      reloadDetail: () => (state.selectedKbId ? loadKbDocuments(state.selectedKbId, 1) : Promise.resolve(false)),
+      stopPolling: () => stopKbPolling(),
+    });
+  }
+
   elements.kbBackButton?.addEventListener("click", closeKnowledgeBaseDetail);
   elements.kbDeleteButton?.addEventListener("click", deleteKnowledgeBase);
+  document.getElementById("kbWorkspacePurgeButton")?.addEventListener("click", requestWorkspaceKnowledgePurge);
   elements.kbUploadForm?.addEventListener("submit", uploadKbDocument);
   elements.kbUploadForm?.querySelector('input[type="file"]')?.addEventListener("change", onKbFileSelected);
   elements.kbIngestUrlForm?.addEventListener("submit", ingestKbUrl);

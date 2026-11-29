@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Exceptions\IngestionFailure;
+use App\Exceptions\KnowledgeDocumentUnavailable;
 use App\Http\Controllers\Controller;
 use App\Jobs\IngestKnowledgeDocumentJob;
 use App\Models\KnowledgeBase;
@@ -11,6 +12,8 @@ use App\Models\KnowledgeDocument;
 use App\Services\Contracts\KnowledgeRetrieval;
 use App\Services\DTOs\RetrievedChunk;
 use App\Services\Knowledge\DocumentIngestionService;
+use App\Services\Knowledge\KnowledgeLifecycle;
+use App\Services\Knowledge\WorkspaceKnowledgePurge;
 use App\Support\TenantContext;
 use App\Support\ProjectKnowledge;
 use App\Support\KnowledgeUploadValidation;
@@ -213,7 +216,7 @@ class KnowledgeBaseController extends Controller
                     (int) $validated['project_id'],
                     (int) $request->user()->id,
                 );
-                IngestKnowledgeDocumentJob::dispatch(TenantContext::id(), (int) $document->id);
+                IngestKnowledgeDocumentJob::dispatch(TenantContext::id(), (int) $document->id, (int) $document->purge_epoch);
 
                 return response()->json([
                     'data' => $document,
@@ -233,7 +236,7 @@ class KnowledgeBaseController extends Controller
                 'data' => $document,
                 'message' => '文档已入库。',
             ], 201);
-        } catch (\Illuminate\Validation\ValidationException $e) {
+        } catch (\Illuminate\Validation\ValidationException|KnowledgeDocumentUnavailable $e) {
             throw $e;
         } catch (\Throwable $e) {
             Log::error('Document upload failed', [
@@ -307,7 +310,7 @@ class KnowledgeBaseController extends Controller
         });
 
         if ($created) {
-            IngestKnowledgeDocumentJob::dispatch(TenantContext::id(), (int) $replacement->id);
+            IngestKnowledgeDocumentJob::dispatch(TenantContext::id(), (int) $replacement->id, (int) $replacement->purge_epoch);
         }
 
         return response()->json(['data' => $replacement, 'message' => '已保留原文档，正在重抓并建立新版本。'], 202);
@@ -317,9 +320,14 @@ class KnowledgeBaseController extends Controller
     {
         ProjectKnowledge::assertOwnership($knowledgeBase);
         abort_unless((int) $document->knowledge_base_id === (int) $knowledgeBase->id, 404);
-        abort_if($document->status === 'deleting', 409, '材料正在删除，请先完成删除。');
-        $document->update(['review_status' => 'archived']);
-        return response()->json(['data' => $document->fresh(), 'message' => '文档已归档，历史仍可查看。']);
+
+        return app(KnowledgeLifecycle::class)->workspaceShared(TenantContext::id(), function () use ($document): JsonResponse {
+            $current = KnowledgeDocument::query()->findOrFail($document->id);
+            abort_if($current->status === 'deleting', 409, '材料正在删除，请先完成删除。');
+            $current->update(['review_status' => 'archived']);
+
+            return response()->json(['data' => $current->fresh(), 'message' => '文档已归档，历史仍可查看。']);
+        });
     }
 
     /**
@@ -459,7 +467,7 @@ class KnowledgeBaseController extends Controller
                     (int) $validated['project_id'],
                     (int) $request->user()->id,
                 );
-                IngestKnowledgeDocumentJob::dispatch(TenantContext::id(), (int) $document->id);
+                IngestKnowledgeDocumentJob::dispatch(TenantContext::id(), (int) $document->id, (int) $document->purge_epoch);
 
                 return response()->json([
                     'data' => $document,
@@ -479,7 +487,7 @@ class KnowledgeBaseController extends Controller
                 'data' => $document,
                 'message' => '网页已入库。',
             ], 201);
-        } catch (\Illuminate\Validation\ValidationException $e) {
+        } catch (\Illuminate\Validation\ValidationException|KnowledgeDocumentUnavailable $e) {
             throw $e;
         } catch (\Throwable $e) {
             Log::error('URL ingestion failed', [
@@ -635,6 +643,72 @@ class KnowledgeBaseController extends Controller
                     'duration_ms' => $durationMs,
                 ],
             ],
+        ]);
+    }
+
+    /**
+     * GET /api/v1/knowledge/workspace-purge-preview
+     * Return workspace-scoped impact counts and explicit confirmation credentials.
+     */
+    public function workspacePurgePreview(Request $request, WorkspaceKnowledgePurge $purge): JsonResponse
+    {
+        $tenant = TenantContext::get();
+        $user = $request->user();
+        abort_unless($tenant && $user, 401);
+
+        return response()->json([
+            'data' => $purge->preview($tenant, $user),
+        ]);
+    }
+
+    /**
+     * POST /api/v1/knowledge/workspace-purge
+     * Purge all knowledge materials and private files in the current workspace.
+     */
+    public function workspacePurge(Request $request, WorkspaceKnowledgePurge $purge): JsonResponse
+    {
+        $tenant = TenantContext::get();
+        $user = $request->user();
+        abort_unless($tenant && $user, 401);
+
+        $validated = $request->validate([
+            'confirm_text' => ['required', 'string', 'max:200'],
+            'confirmation_token' => ['required', 'string', 'max:200'],
+        ], [
+            'confirm_text.required' => sprintf('请输入确认文本「%s」。', WorkspaceKnowledgePurge::expectedConfirmText($tenant)),
+            'confirmation_token.required' => '缺少二次确认令牌，请重新打开清空确认框。',
+        ]);
+
+        $result = $purge->execute(
+            $tenant,
+            $user,
+            (string) $validated['confirm_text'],
+            (string) $validated['confirmation_token'],
+        );
+
+        $this->auditSensitive('workspace_knowledge.purged', $tenant, [
+            'subdomain' => (string) $tenant->subdomain,
+            'already_empty' => $result['already_empty'],
+            'purge_epoch' => $result['purge_epoch'],
+            'purged_projects_count' => $result['purged_projects_count'],
+            'purged_documents_count' => $result['purged_documents_count'],
+            'purged_chunks_count' => $result['purged_chunks_count'],
+            'knowledge_bases_retained_count' => $result['knowledge_bases_retained_count'],
+        ]);
+
+        Log::info('Workspace knowledge materials purged', [
+            'tenant_id' => $tenant->id,
+            'actor_id' => $user->id,
+            'already_empty' => $result['already_empty'],
+            'purge_epoch' => $result['purge_epoch'],
+            'purged_documents_count' => $result['purged_documents_count'],
+        ]);
+
+        return response()->json([
+            'data' => $result,
+            'message' => $result['already_empty']
+                ? '当前工作区暂无可清空的知识材料。'
+                : '当前工作区的全部知识材料已清空。',
         ]);
     }
 }

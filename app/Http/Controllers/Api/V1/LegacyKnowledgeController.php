@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\EnterpriseKnowledgeProject;
 use App\Models\KnowledgeBase;
 use App\Models\Project;
+use App\Services\Knowledge\KnowledgeLifecycle;
 use App\Support\ProjectKnowledge;
 use App\Support\TenantContext;
 use Illuminate\Http\Request;
@@ -23,7 +24,8 @@ class LegacyKnowledgeController extends Controller
     {
         $projectId = ProjectKnowledge::requestedProject($request);
         $data = $request->validate(['kind' => 'required|in:base,archive', 'id' => 'required|integer']);
-        DB::transaction(function () use ($data, $projectId) {
+        app(KnowledgeLifecycle::class)->workspaceShared(TenantContext::id(), function () use ($data, $projectId) {
+            DB::transaction(function () use ($data, $projectId) {
             $model = $data['kind'] === 'base' ? KnowledgeBase::class : EnterpriseKnowledgeProject::class;
             $record = $model::whereKey($data['id'])->lockForUpdate()->firstOrFail();
             abort_unless($record->project_id === null, 409, '资料已经分配，请刷新页面。');
@@ -50,7 +52,8 @@ class LegacyKnowledgeController extends Controller
                 }
                 EnterpriseKnowledgeProject::where('published_knowledge_base_id', $record->id)->whereNull('project_id')->update(['project_id' => $projectId]);
             }
-            $record->update(['project_id' => $projectId]);
+                $record->update(['project_id' => $projectId]);
+            });
         });
         return response()->json(['message' => '资料项目归属已确认。']);
     }

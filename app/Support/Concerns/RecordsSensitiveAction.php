@@ -33,7 +33,7 @@ trait RecordsSensitiveAction
             $user = $request?->user();
 
             $log->record($action, [
-                'tenant_id' => $target?->tenant_id ?? $user?->tenant_id,
+                'tenant_id' => $target?->tenant_id ?? ($target instanceof \App\Models\Tenant ? $target->id : null) ?? $user?->tenant_id,
                 'actor_id' => $user?->id,
                 'actor_type' => 'user',
                 'actor_name' => $user?->name ?? $user?->email,

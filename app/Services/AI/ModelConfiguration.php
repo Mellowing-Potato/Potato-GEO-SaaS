@@ -149,6 +149,7 @@ final class ModelConfiguration
             $settings['knowledge_embedding_identity'] = $identity;
             $tenant->update(['settings' => $settings]);
             $attributes['metadata'] = array_merge($attributes['metadata'] ?? [], ['embedding_identity' => $identity]);
+            $attributes['purge_epoch'] = (int) ($tenant->knowledge_purge_epoch ?? 0);
 
             return KnowledgeDocument::create($attributes);
         });
