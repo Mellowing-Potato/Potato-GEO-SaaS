@@ -5,9 +5,11 @@ namespace App\Services\Knowledge;
 use App\Exceptions\KnowledgeDocumentUnavailable;
 use App\Models\KnowledgeBase;
 use App\Models\KnowledgeDocument;
+use App\Models\KnowledgeEmbeddingReindexRun;
 use App\Models\Tenant;
 use App\Support\TenantContext;
 use Closure;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 
@@ -22,6 +24,27 @@ final class KnowledgeLifecycle
     public function workspaceExclusive(int $tenantId, Closure $operation): mixed
     {
         return $this->locked($tenantId, ['workspace'], $operation, LOCK_EX);
+    }
+
+    public function reindex(int $tenantId, Closure $operation): mixed
+    {
+        return $this->locked($tenantId, ['embedding-reindex'], $operation, LOCK_EX);
+    }
+
+    public function isReindexLocked(int $tenantId): bool
+    {
+        if ($tenantId < 1) {
+            return false;
+        }
+        try {
+            $handle = $this->acquire($tenantId, 'embedding-reindex', LOCK_EX);
+            flock($handle, LOCK_UN);
+            fclose($handle);
+
+            return false;
+        } catch (KnowledgeDocumentUnavailable) {
+            return true;
+        }
     }
 
     public function base(int $tenantId, int $baseId, Closure $operation): mixed
@@ -54,6 +77,13 @@ final class KnowledgeLifecycle
             $base = KnowledgeBase::query()->where('tenant_id', $tenantId)->findOrFail($baseId);
             if ($base->status === 'deleting') {
                 throw new KnowledgeDocumentUnavailable('知识库正在删除，请先完成删除。');
+            }
+            if (Schema::hasTable('knowledge_embedding_reindex_runs')
+                && KnowledgeEmbeddingReindexRun::withoutGlobalScopes()
+                    ->where('tenant_id', $tenantId)
+                    ->whereIn('status', KnowledgeEmbeddingReindexRun::UNFINISHED_STATUSES)
+                    ->exists()) {
+                throw new KnowledgeDocumentUnavailable('当前工作区正在切换向量模型并重建索引，请等待重建完成或取消后再导入新材料。');
             }
             $tenantEpoch = (int) (Tenant::query()->whereKey($tenantId)->value('knowledge_purge_epoch') ?? 0);
             if ($tenantEpoch > 0 && KnowledgeDocument::withoutGlobalScopes()

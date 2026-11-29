@@ -18,16 +18,18 @@ final readonly class ResolvedModelConnection
         private ?TenantAiKey $legacy = null,
         public ?string $deploymentRevision = null,
         public bool $jsonObject = false,
+        private ?string $apiKey = null,
     ) {}
 
     public function legacyConfiguration(): array
     {
-        if ($this->legacy === null) {
+        $secret = $this->legacy?->getDecryptedKey() ?? $this->apiKey;
+        if ($secret === null || $secret === '') {
             throw new \LogicException('A legacy connection is required.');
         }
 
         return ['slot' => $this->slot, 'provider' => $this->provider, 'model' => $this->model,
-            'base_url' => $this->baseUrl, 'api_key' => $this->legacy->getDecryptedKey()];
+            'base_url' => $this->baseUrl, 'api_key' => $secret];
     }
 
     public function snapshot(): array

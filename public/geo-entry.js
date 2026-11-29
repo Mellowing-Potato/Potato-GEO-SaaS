@@ -5005,6 +5005,8 @@
     clToast,
     clDebounce,
     fillErrorNo,
+    loadAiKeys,
+    modelConfigurationPayload,
     loadKnowledgeBases,
     // 2026-09-21 §7：第四块（知识库文档）用到的几个主文件辅助函数。
     authHeaders,

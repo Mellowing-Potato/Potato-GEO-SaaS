@@ -21,23 +21,68 @@ class KnowledgeChunk extends Model
         'section_title',
         'token_count',
         'embedding',
+        'embedding_generation',
         'metadata',
     ];
 
     protected $casts = [
         'metadata' => 'array',
         'embedding' => 'array',
+        'embedding_generation' => 'integer',
         'token_count' => 'integer',
         'chunk_index' => 'integer',
     ];
 
     protected static function booted(): void
     {
+        static::creating(function (self $chunk): void {
+            if ($chunk->embedding_generation !== null || ! \Illuminate\Support\Facades\Schema::hasColumn('knowledge_chunks', 'embedding_generation')) {
+                return;
+            }
+            $docGeneration = $chunk->document_id
+                ? KnowledgeDocument::withoutGlobalScopes()->whereKey($chunk->document_id)->value('embedding_generation')
+                : null;
+            if ($docGeneration !== null) {
+                $chunk->embedding_generation = max(1, (int) $docGeneration);
+
+                return;
+            }
+            $tenantId = $chunk->tenant_id ?: (\App\Support\TenantContext::has() ? \App\Support\TenantContext::id() : null);
+            if ($tenantId && \Illuminate\Support\Facades\Schema::hasColumn('tenants', 'active_embedding_generation')) {
+                $chunk->embedding_generation = max(1, (int) (Tenant::query()->whereKey($tenantId)->value('active_embedding_generation') ?? 1));
+            }
+        });
+
         static::saving(function (self $chunk): void {
             if ($chunk->isDirty('embedding') && $chunk->embedding !== null
                 && ! \App\Services\AI\EmbeddingModelPolicy::validVector($chunk->embedding)) {
                 throw new \InvalidArgumentException('Knowledge vectors must contain exactly 1024 finite numbers and at least one nonzero coordinate.');
             }
+        });
+
+        static::saved(function (self $chunk): void {
+            if ($chunk->embedding === null
+                || ! \App\Services\AI\EmbeddingModelPolicy::validVector($chunk->embedding)
+                || ! \Illuminate\Support\Facades\Schema::hasTable('knowledge_chunk_embeddings')) {
+                return;
+            }
+            $doc = KnowledgeDocument::withoutGlobalScopes()
+                ->whereKey($chunk->document_id)
+                ->first(['id', 'tenant_id', 'metadata', 'embedding_generation']);
+            if (! $doc) {
+                return;
+            }
+            $identity = is_array($doc->metadata['embedding_identity'] ?? null) ? $doc->metadata['embedding_identity'] : [];
+            $generation = max(1, (int) ($chunk->embedding_generation ?: $doc->embedding_generation ?: 1));
+            KnowledgeChunkEmbedding::upsertVector(
+                (int) $doc->tenant_id,
+                (int) $doc->id,
+                (int) $chunk->id,
+                $generation,
+                (string) ($identity['provider'] ?? ''),
+                (string) ($identity['model'] ?? ''),
+                $chunk->embedding,
+            );
         });
     }
 

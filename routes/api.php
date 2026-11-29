@@ -479,6 +479,17 @@ Route::prefix('v1')
         Route::post('ai-keys/test', [TenantAiKeyController::class, 'testConnection'])
             ->middleware('can:team:manage', 'throttle:10,1');
 
+        Route::get('ai-keys/embedding-reindex', [TenantAiKeyController::class, 'embeddingReindexStatus'])
+            ->middleware('can:team:manage');
+        Route::post('ai-keys/embedding-reindex/preview', [TenantAiKeyController::class, 'previewEmbeddingReindex'])
+            ->middleware('can:team:manage', 'throttle:30,1');
+        Route::post('ai-keys/embedding-reindex', [TenantAiKeyController::class, 'startEmbeddingReindex'])
+            ->middleware('can:team:manage', 'throttle:10,1');
+        Route::post('ai-keys/embedding-reindex/{run}/retry', [TenantAiKeyController::class, 'retryEmbeddingReindex'])
+            ->whereNumber('run')->middleware('can:team:manage', 'throttle:10,1');
+        Route::post('ai-keys/embedding-reindex/{run}/cancel', [TenantAiKeyController::class, 'cancelEmbeddingReindex'])
+            ->whereNumber('run')->middleware('can:team:manage');
+
         Route::prefix('ai-keys/magpie')->middleware('can:team:manage')->group(function () {
             Route::get('/', [MagpieModelController::class, 'index']);
             Route::post('local-connect', [MagpieModelController::class, 'localConnect'])->middleware('throttle:10,1');

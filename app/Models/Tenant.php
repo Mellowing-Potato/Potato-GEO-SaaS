@@ -17,6 +17,8 @@ class Tenant extends Model
         'settings',
         'status',
         'knowledge_purge_epoch',
+        'active_embedding_generation',
+        'next_embedding_generation',
     ];
 
     protected function casts(): array
@@ -24,6 +26,8 @@ class Tenant extends Model
         return [
             'settings' => 'array',
             'knowledge_purge_epoch' => 'integer',
+            'active_embedding_generation' => 'integer',
+            'next_embedding_generation' => 'integer',
         ];
     }
 
