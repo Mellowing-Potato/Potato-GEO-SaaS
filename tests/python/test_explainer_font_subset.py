@@ -56,6 +56,12 @@ class ExplainerFontSubsetTest(unittest.TestCase):
             self.assertLess(subset_path.stat().st_size, font_path.stat().st_size // 2)
             self.assertEqual(1, len(commands))
 
+    def test_missing_fonttools_falls_back_cleanly_without_import_crash(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(sys.modules, {"fontTools": None}), \
+                 patch.dict(renderer.PACKAGED_FONTS, {}, clear=True):
+                self.assertEqual({}, renderer.subset_fonts("<p>正文</p>", Path(directory)))
+
 
 if __name__ == "__main__":
     unittest.main()

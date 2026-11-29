@@ -1083,7 +1083,7 @@ def subset_fonts(html_text: str, html_dir: Path) -> dict[str, str]:
 
     subsetter = (
         [sys.executable, "-m", "fontTools.subset"]
-        if importlib.util.find_spec("fontTools.subset") is not None
+        if importlib.util.find_spec("fontTools") is not None and importlib.util.find_spec("fontTools.subset") is not None
         else ["pyftsubset"]
     )
     font_dir = html_dir / "fonts"
