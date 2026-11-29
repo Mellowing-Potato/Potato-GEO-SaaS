@@ -341,6 +341,56 @@ class SkillAgentRunnerPromptTest extends TestCase
         ));
     }
 
+    public function test_explainer_chunks_scope_schema_and_separate_methodology_from_client_evidence(): void
+    {
+        $registry = app(RenderSchemaRegistry::class);
+        $runner = app(SkillAgentRunnerService::class);
+        $assets = new SkillAssets('yao-geo-explainer-builder', '# 技能要求', [], null, null, true);
+        $brief = new SkillBrief('yao-geo-explainer-builder', 1, 1, ['brand_name' => '示例品牌']);
+        $specs = (new ReflectionMethod($runner, 'chunkSpecsFor'))->invoke($runner, 'yao-geo-explainer-builder', true);
+        $chunkPrompt = new ReflectionMethod($runner, 'buildChunkUserPrompt');
+
+        $promptsByKey = [];
+        foreach ($specs as $spec) {
+            $promptsByKey[$spec['key']] = $chunkPrompt->invoke($runner, $assets, $brief, '', $spec, '', null);
+        }
+
+        // Chunk 1: 方法论理论框架 vs 客户真实事实证据严格分层，且不把后续分段字段塞入本段 Schema
+        $researchPrompt = $promptsByKey['research_evidence'];
+        $this->assertStringContainsString('GEO/RAG 方法论理论框架', $researchPrompt);
+        $this->assertStringContainsString('本客户真实项目事实证据', $researchPrompt);
+        $this->assertStringContainsString('research_basis（至少 6 条', $researchPrompt);
+        $this->assertStringContainsString('sources（至少 8 条', $researchPrompt);
+        $this->assertStringContainsString('用户提交资料（待外部核验）', $researchPrompt);
+        $this->assertStringContainsString('严禁编造客户事实或虚构 https 引用链接', $researchPrompt);
+        $this->assertStringNotContainsString('`article_sections`:', $researchPrompt);
+        $this->assertStringNotContainsString('`faq`:', $researchPrompt);
+
+        // Chunk 2: 核心回答 80–120 字 + 6 节 12 段 ≥1400 字正文 + 2000–4000 字交付预算
+        $corePrompt = $promptsByKey['article_core'];
+        $this->assertStringContainsString('80–120 个 Unicode 字符', $corePrompt);
+        $this->assertStringContainsString('article_sections 至少 6 节', $corePrompt);
+        $this->assertStringContainsString('全篇 paragraphs 合计至少 12 段', $corePrompt);
+        $this->assertStringContainsString('段落正文至少 1400 字', $corePrompt);
+        $this->assertStringContainsString('2000-4000 字区间', $corePrompt);
+        $this->assertStringNotContainsString('`research_basis`:', $corePrompt);
+
+        // Chunk 3: problem_type_map >= 3、audience_scenarios >= 2 等数量下限对齐渲染器
+        $methodPrompt = $promptsByKey['knowledge_method'];
+        $this->assertStringContainsString('problem_type_map 至少 3 条', $methodPrompt);
+        $this->assertStringContainsString('audience_scenarios 至少 2 条', $methodPrompt);
+        $this->assertStringContainsString('selection_criteria 至少 3 条', $methodPrompt);
+        $schemaChunk3 = $registry->buildSchemaPrompt('yao-geo-explainer-builder', $specs[2]['fields']);
+        $this->assertStringContainsString('- `problem_type_map`: 至少 3 条', $schemaChunk3);
+        $this->assertStringContainsString('- `audience_scenarios`: 至少 2 条', $schemaChunk3);
+
+        // Chunk 4: faq >= 3、glossary >= 3、pre_publish_checks >= 3 等发布校验下限对齐渲染器
+        $brandPrompt = $promptsByKey['brand_publish'];
+        $this->assertStringContainsString('faq 至少 3 条', $brandPrompt);
+        $this->assertStringContainsString('glossary 至少 3 条', $brandPrompt);
+        $this->assertStringContainsString('pre_publish_checks 至少 3 条', $brandPrompt);
+    }
+
     private function skill(string $id, SkillCategory $category): SkillDefinition
     {
         return new SkillDefinition(

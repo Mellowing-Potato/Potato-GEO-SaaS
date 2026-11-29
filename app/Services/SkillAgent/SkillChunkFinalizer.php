@@ -69,6 +69,11 @@ class SkillChunkFinalizer
             $merged = str_contains($brief->skillId, 'intent-miner')
                 ? array_replace($merged, $output) // 显式空来源/可选文案也须保留，与字段验收口径一致。
                 : $this->chunkAssembly->merge($merged, $output, $spec['fields']);
+            if (str_contains($brief->skillId, 'explainer-builder')
+                && array_key_exists('brand_insertions', $output)
+                && is_array($output['brand_insertions'])) {
+                $merged['brand_insertions'] = $output['brand_insertions'];
+            }
         }
         $markdownSections = SkillChunkPlan::specsAreMarkdown($specs);
 
@@ -128,8 +133,16 @@ class SkillChunkFinalizer
         // completed（老板批 C 指名要堵的就是这两件事）。
         // 每次调用（含补跑和升级）的账已由 generateAndRecord 实时记好，
         // 这里把 tokens 与调用次数照实带回去，既不补扣也不退。
+        $isExplainer = str_contains($brief->skillId, 'explainer-builder');
+        $skippedChunkKeys = is_array($state['skipped_chunks'] ?? null) ? $state['skipped_chunks'] : [];
         $failedLabels = [];
+        $skippedLabels = [];
         foreach ($specs as $spec) {
+            if ($isExplainer && in_array($spec['key'], $skippedChunkKeys, true)) {
+                $skippedLabels[] = $spec['label'] ?? $spec['key'];
+
+                continue;
+            }
             $meta = $chunkMeta[$spec['key']] ?? null;
             if ($meta === null || ($meta['complete'] ?? false) !== true) {
                 $failedLabels[] = $spec['label'] ?? $spec['key'];
@@ -153,6 +166,7 @@ class SkillChunkFinalizer
                 'chunk_count' => count($specs),
                 'chunks_parsed' => $parsedChunks,
                 'failed_chunks' => $failedLabels,
+                'skipped_chunks' => $skippedChunkKeys,
                 'chunk_meta' => $chunkMeta,
                 'tokens' => $tokenSum,
             ]);
@@ -169,33 +183,103 @@ class SkillChunkFinalizer
             // 量词跟着谱走：字段谱拆的是「段」（客户看不到的内部分片），
             // 分节谱拆的是「节」（报告目录上真有这一节）。说错了客户对不上号。
             $unit = $markdownSections ? '节' : '段';
-            $message = $failedCount === $totalChunks
-                ? "报告分 {$totalChunks} {$unit}生成，{$totalChunks} {$unit}都没有产出可用内容。本次不出报告，请重试。"
-                : "报告分 {$totalChunks} {$unit}生成，其中 {$failedCount} {$unit}没有成功："
-                    .implode('、', $failedLabels)
-                    .'。为避免给出缺内容的报告，本次判为失败，请重试。';
+            $earlyOutputPaths = [];
+            $earlyQualityReport = null;
+            $earlyIntermediateData = [
+                'skill_id' => $brief->skillId,
+                'requested_model' => $primaryModel,
+                'raw_output' => $rawOutput,
+                'generated_at' => now()->toISOString(),
+                'tenant_id' => $tenantId,
+                'project_id' => $brief->projectId,
+                'pipeline_mode' => $markdownSections ? 'fallback' : 'full',
+                'chunked' => true,
+                'chunk_format' => $markdownSections ? 'markdown' : 'json',
+                'chunk_count' => count($specs),
+                'chunks_parsed' => $parsedChunks,
+                'chunk_meta' => $chunkMeta,
+                'failed_chunks' => $failedLabels,
+            ];
+
+            if ($isExplainer) {
+                $earlyChecks = [];
+                $earlyIssues = [];
+                foreach ($specs as $spec) {
+                    $meta = $chunkMeta[$spec['key']] ?? null;
+                    if (! is_array($meta)) {
+                        continue;
+                    }
+                    foreach ($meta['quality_checks'] ?? [] as $check) {
+                        if (is_array($check) && isset($check['name'])) {
+                            $earlyChecks[] = $check;
+                        }
+                    }
+                    foreach ($meta['quality_issues'] ?? [] as $issue) {
+                        if (is_string($issue) && $issue !== '' && ! in_array($issue, $earlyIssues, true)) {
+                            $earlyIssues[] = $issue;
+                        }
+                    }
+                }
+                if ($invalidCoreAnswer && ! in_array('core_answer_80_to_120_chars', $earlyIssues, true)) {
+                    $coreCheck = $this->deliveryAssembler->coreAnswerCheck($merged);
+                    $earlyChecks[] = $coreCheck;
+                    $earlyIssues[] = $coreCheck['name'];
+                }
+
+                $renderExecutionId = $brief->executionId ?? time();
+                $earlyOutputPaths = [
+                    'result_text' => $rawOutput,
+                    'quality-report' => "executions/{$renderExecutionId}/quality-report.json",
+                ];
+                $earlyQualityReport = [
+                    'skill_id' => $brief->skillId,
+                    'passed' => false,
+                    'blocking' => true,
+                    'stage' => 'chunk_early_gate',
+                    'early_stopped' => isset($state['early_stopped_at']),
+                    'stopped_at_chunk' => $state['early_stopped_at'] ?? null,
+                    'skipped_chunks' => $skippedChunkKeys,
+                    'failed_chunks' => $failedLabels,
+                    'checks' => $earlyChecks,
+                    'issues' => $earlyIssues,
+                    'next_action' => '按失败检查项补齐分段字段、研究依据或正文字数后重新生成',
+                ];
+                $this->artifactWriter->storeFinalQualityReport($earlyQualityReport, $earlyOutputPaths);
+
+                if (isset($state['early_stopped_at'])) {
+                    $earlyIntermediateData['early_stopped_at'] = $state['early_stopped_at'];
+                    $earlyIntermediateData['skipped_chunks'] = $skippedChunkKeys;
+                    $earlyIntermediateData['skipped_chunk_labels'] = $skippedLabels;
+                }
+
+                $safeIssues = array_map(
+                    static fn (string $issue): string => str_replace(['/', '\\', "\r", "\n"], ' ', $issue),
+                    array_slice($earlyIssues, 0, 5),
+                );
+                $issueSuffix = $safeIssues !== [] ? '（未通过检查：'.implode('、', $safeIssues).'）' : '';
+                $skippedCount = count($skippedChunkKeys);
+                $message = $skippedCount > 0
+                    ? "报告分 {$totalChunks} {$unit}生成，在「".implode('、', $failedLabels)."」{$unit}未通过质量早检{$issueSuffix}，已停止后续 {$skippedCount} {$unit}调用以节省模型额度。本次判为失败，请重试。"
+                    : ($failedCount === $totalChunks
+                        ? "报告分 {$totalChunks} {$unit}生成，{$totalChunks} {$unit}都没有产出可用内容{$issueSuffix}。本次不出报告，请重试。"
+                        : "报告分 {$totalChunks} {$unit}生成，其中 {$failedCount} {$unit}没有成功："
+                            .implode('、', $failedLabels)
+                            ."{$issueSuffix}。为避免给出缺内容的报告，本次判为失败，请重试。");
+            } else {
+                $message = $failedCount === $totalChunks
+                    ? "报告分 {$totalChunks} {$unit}生成，{$totalChunks} {$unit}都没有产出可用内容。本次不出报告，请重试。"
+                    : "报告分 {$totalChunks} {$unit}生成，其中 {$failedCount} {$unit}没有成功："
+                        .implode('、', $failedLabels)
+                        .'。为避免给出缺内容的报告，本次判为失败，请重试。';
+            }
 
             return new SkillExecutionResult(
                 executionId: 0,
                 skillId: $brief->skillId,
                 success: false,
-                outputPaths: [],
-                intermediateData: [
-                    'skill_id' => $brief->skillId,
-                    'requested_model' => $primaryModel,
-                    'raw_output' => $rawOutput,
-                    'generated_at' => now()->toISOString(),
-                    'tenant_id' => $tenantId,
-                    'project_id' => $brief->projectId,
-                    'pipeline_mode' => $markdownSections ? 'fallback' : 'full',
-                    'chunked' => true,
-                    'chunk_format' => $markdownSections ? 'markdown' : 'json',
-                    'chunk_count' => count($specs),
-                    'chunks_parsed' => $parsedChunks,
-                    'chunk_meta' => $chunkMeta,
-                    'failed_chunks' => $failedLabels,
-                ],
-                qualityReport: null,
+                outputPaths: $earlyOutputPaths,
+                intermediateData: $earlyIntermediateData,
+                qualityReport: $earlyQualityReport,
                 durationSeconds: round(microtime(true) - $startTime, 2),
                 llmCallCount: $callCount,
                 tokenUsage: $tokenSum,
@@ -286,6 +370,7 @@ class SkillChunkFinalizer
         }
         $blockingQualityReport = $renderResult?->qualityReport;
         if (($blockingQualityReport['blocking'] ?? false) === true) {
+            $outputPaths['result_text'] ??= $rawOutput;
             $issues = array_values(array_filter(
                 is_array($blockingQualityReport['issues'] ?? null) ? $blockingQualityReport['issues'] : [],
                 'is_string',
@@ -329,6 +414,45 @@ class SkillChunkFinalizer
                     llmCallCount: $callCount,
                     tokenUsage: $tokenSum,
                     errorMessage: '优化正文缺失或结构不合格，报告作为诊断结果保留，未创建文章。',
+                    lastLlmResult: $lastLlm,
+                );
+            }
+            if ($skill->id === 'yao-geo-explainer-builder'
+                && ! $this->deliveryAssembler->publishableLengthCheck($articleContent)['passed']) {
+                $qualityReport = $renderResult?->qualityReport
+                    ?? $this->qualityReporter->report(
+                        $markdownContent,
+                        $skill->category,
+                        ! $markdownSections,
+                        ! $markdownSections,
+                    );
+                $qualityReport = $this->deliveryAssembler->withPublishableChecks(
+                    $qualityReport,
+                    $skill->id,
+                    $articleContent,
+                    $intermediateData['structured'] ?? [],
+                );
+                $qualityReport['passed'] = false;
+                $qualityReport['blocking'] = true;
+                $outputPaths['result_text'] ??= $rawOutput;
+                if (! isset($outputPaths['quality-report'])) {
+                    $renderExecutionId = $brief->executionId ?? time();
+                    $outputPaths['quality-report'] = "executions/{$renderExecutionId}/quality-report.json";
+                }
+                $this->artifactWriter->storeFinalQualityReport($qualityReport, $outputPaths);
+                $intermediateData['delivery_incomplete'] = 'publishable_article_2000_to_4000_chars';
+
+                return new SkillExecutionResult(
+                    executionId: 0,
+                    skillId: $brief->skillId,
+                    success: false,
+                    outputPaths: $outputPaths,
+                    intermediateData: $intermediateData,
+                    qualityReport: $qualityReport,
+                    durationSeconds: round(microtime(true) - $startTime, 2),
+                    llmCallCount: $callCount,
+                    tokenUsage: $tokenSum,
+                    errorMessage: '可发布文章字数未在 2000–4000 字交付范围内，当前作为诊断草稿保留，未创建可交付文章。',
                     lastLlmResult: $lastLlm,
                 );
             }

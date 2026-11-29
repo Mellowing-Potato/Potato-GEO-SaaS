@@ -286,7 +286,7 @@ class SkillDeliveryAssembler
         // 把它整理成可发布的检查清单，补足交付物，但不再调用模型、也不产生第二次扣点。
         $bodyChars = mb_strlen(preg_replace('/\s+/u', '', implode("\n", $lines)) ?? '');
         $steps = $structured['steps'] ?? [];
-        if ($bodyChars < 2000 && is_array($steps) && $steps !== []) {
+        if ($bodyChars < RenderSchemaRegistry::EXPLAINER_PUBLISHABLE_MIN_CHARS && is_array($steps) && $steps !== []) {
             $stepLines = [];
             foreach ($steps as $index => $step) {
                 if (! is_array($step)) {
@@ -376,13 +376,30 @@ class SkillDeliveryAssembler
     {
         $answer = $structured['core_answer'] ?? null;
         $chars = is_string($answer) ? mb_strlen(preg_replace('/\s+/u', '', $answer) ?? '') : 0;
+        $min = RenderSchemaRegistry::EXPLAINER_CORE_ANSWER_MIN_CHARS;
+        $max = RenderSchemaRegistry::EXPLAINER_CORE_ANSWER_MAX_CHARS;
 
         return [
             'name' => 'core_answer_80_to_120_chars',
-            'passed' => $chars >= 80 && $chars <= 120,
+            'passed' => $chars >= $min && $chars <= $max,
             'chars' => $chars,
-            'minimum' => 80,
-            'maximum' => 120,
+            'minimum' => $min,
+            'maximum' => $max,
+        ];
+    }
+
+    public function publishableLengthCheck(string $content): array
+    {
+        $chars = mb_strlen(preg_replace('/\s+/u', '', $content) ?? '');
+        $min = RenderSchemaRegistry::EXPLAINER_PUBLISHABLE_MIN_CHARS;
+        $max = RenderSchemaRegistry::EXPLAINER_PUBLISHABLE_MAX_CHARS;
+
+        return [
+            'name' => 'publishable_article_2000_to_4000_chars',
+            'passed' => $chars >= $min && $chars <= $max,
+            'chars' => $chars,
+            'minimum' => $min,
+            'maximum' => $max,
         ];
     }
 
@@ -392,14 +409,7 @@ class SkillDeliveryAssembler
             return $report;
         }
 
-        $chars = mb_strlen(preg_replace('/\s+/u', '', $content) ?? '');
-        $check = [
-            'name' => 'publishable_article_2000_to_4000_chars',
-            'passed' => $chars >= 2000 && $chars <= 4000,
-            'chars' => $chars,
-            'minimum' => 2000,
-            'maximum' => 4000,
-        ];
+        $check = $this->publishableLengthCheck($content);
         $reviewCheck = [
             'name' => 'publishable_article_matches_review',
             'passed' => is_string($report['publishable_article_sha256'] ?? null)

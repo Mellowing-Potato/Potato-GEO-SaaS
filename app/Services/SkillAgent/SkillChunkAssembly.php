@@ -70,8 +70,23 @@ class SkillChunkAssembly
             ]];
         }
 
-        $perField = $truncated || str_contains($skillId, 'intent-miner')
-            || (str_contains($skillId, 'explainer-builder') && $issues === ['core_answer']);
+        if (str_contains($skillId, 'explainer-builder')) {
+            if (! $truncated && $issues === ['core_answer']) {
+                return [[
+                    'parent' => $parent,
+                    'spec' => ['key' => $key.'.core_answer', 'label' => $parent['label'].' · core_answer', 'fields' => ['core_answer']],
+                    'recovery' => true,
+                ]];
+            }
+
+            return [[
+                'parent' => $parent,
+                'spec' => ['key' => $key.'.retry', 'label' => $parent['label'].' · 重试', 'fields' => $issues],
+                'recovery' => true,
+            ]];
+        }
+
+        $perField = $truncated || str_contains($skillId, 'intent-miner');
 
         if (! $perField) {
             return [[
@@ -90,23 +105,20 @@ class SkillChunkAssembly
 
     /**
      * 在补默认值、补模板行之前检查交付内容。意图挖掘的 21 个字段逐一验收，
-     * 来源可显式为空（没有采集就不能编造），问题库等核心产物不可为空或少于 schema 最小行数。
+     * 解释型长文的 42 个字段按 Python 渲染脚本与 2000–4000 字交付契约逐段早检，
      * 其他技能保持既有字段口径，避免借本次故障改变它们的可选字段契约。
      *
      * @return list<string>
      */
     public function fieldIssues(string $skillId, array $data, array $fields): array
     {
+        if (str_contains($skillId, 'explainer-builder')) {
+            return $this->explainerQualityReport($data, $fields)['failed_fields'];
+        }
+
         if (! str_contains($skillId, 'intent-miner')) {
             if ($this->countClaimed($data, $fields) === 0) {
                 return $fields;
-            }
-            if (str_contains($skillId, 'explainer-builder') && in_array('core_answer', $fields, true)) {
-                $answer = $data['core_answer'] ?? null;
-                $length = is_string($answer) ? mb_strlen(preg_replace('/\s+/u', '', $answer) ?? '') : 0;
-                if ($length < 80 || $length > 120) {
-                    return ['core_answer'];
-                }
             }
 
             return [];
@@ -158,6 +170,383 @@ class SkillChunkAssembly
     }
 
     /**
+     * 对解释型长文分段输出执行与 Python 渲染脚本及最终交付字数同源的早检。
+     *
+     * @param  list<string>  $fields
+     * @return array{passed: bool, checks: list<array<string, mixed>>, issues: list<string>, failed_fields: list<string>}
+     */
+    public function explainerQualityReport(array $data, array $fields): array
+    {
+        $knownFields = array_merge(...array_column(SkillChunkPlan::EXPLAINER_CHUNKS, 'fields'));
+        $hasKnownField = array_intersect($fields, $knownFields) !== [];
+        $claimed = $this->countClaimed($data, $fields);
+        $hasExplicitEmptyBrandInsertions = in_array('brand_insertions', $fields, true)
+            && array_key_exists('brand_insertions', $data)
+            && is_array($data['brand_insertions']);
+
+        if (! $hasKnownField) {
+            if ($claimed === 0) {
+                return [
+                    'passed' => false,
+                    'checks' => [['name' => 'chunk_empty', 'passed' => false]],
+                    'issues' => ['chunk_empty'],
+                    'failed_fields' => $fields,
+                ];
+            }
+
+            return ['passed' => true, 'checks' => [], 'issues' => [], 'failed_fields' => []];
+        }
+
+        $normalized = $this->renderSchemaRegistry->normalizeProvidedInput('yao-geo-explainer-builder', $data);
+        $checks = [];
+        $issues = [];
+        $failedFields = [];
+
+        $recordCheck = static function (string $name, bool $passed, array $extra = []) use (&$checks, &$issues): void {
+            $checks[] = array_merge(['name' => $name, 'passed' => $passed], $extra);
+            if (! $passed) {
+                $issues[] = $name;
+            }
+        };
+
+        foreach ($fields as $field) {
+            if (in_array($field, RenderSchemaRegistry::EXPLAINER_REQUIRED_SCALAR_FIELDS, true)) {
+                $val = $normalized[$field] ?? null;
+                $ok = is_string($val) && trim($val) !== '';
+                $recordCheck("{$field}_present", $ok);
+                if (! $ok) {
+                    $failedFields[] = $field;
+                }
+
+                continue;
+            }
+
+            if ($field === 'core_answer') {
+                $answer = $normalized['core_answer'] ?? null;
+                $chars = is_string($answer) ? mb_strlen(preg_replace('/\s+/u', '', $answer) ?? '') : 0;
+                $min = RenderSchemaRegistry::EXPLAINER_CORE_ANSWER_MIN_CHARS;
+                $max = RenderSchemaRegistry::EXPLAINER_CORE_ANSWER_MAX_CHARS;
+                $ok = $chars >= $min && $chars <= $max;
+                $recordCheck('core_answer_80_to_120_chars', $ok, [
+                    'chars' => $chars,
+                    'minimum' => $min,
+                    'maximum' => $max,
+                ]);
+                if (! $ok) {
+                    $failedFields[] = 'core_answer';
+                }
+
+                continue;
+            }
+
+            if ($field === 'article_sections') {
+                $rawSections = $normalized['article_sections'] ?? null;
+                $validSections = [];
+                $allParagraphs = [];
+                if (is_array($rawSections)) {
+                    foreach ($rawSections as $section) {
+                        if (! is_array($section)) {
+                            continue;
+                        }
+                        $heading = trim((string) ($section['heading'] ?? $section['title'] ?? ''));
+                        $paragraphs = $section['paragraphs'] ?? $section['body'] ?? $section['content'] ?? [];
+                        if (is_string($paragraphs)) {
+                            $paragraphs = [$paragraphs];
+                        }
+                        if ($heading === '' || ! is_array($paragraphs)) {
+                            continue;
+                        }
+                        $cleanParagraphs = array_values(array_filter(array_map(
+                            static fn ($p): string => trim(is_scalar($p) ? (string) $p : ''),
+                            $paragraphs,
+                        )));
+                        if ($cleanParagraphs === []) {
+                            continue;
+                        }
+                        $validSections[] = ['heading' => $heading, 'paragraphs' => $cleanParagraphs];
+                        array_push($allParagraphs, ...$cleanParagraphs);
+                    }
+                }
+
+                $minSections = RenderSchemaRegistry::EXPLAINER_ARTICLE_SECTION_MINIMUM;
+                $minParagraphs = RenderSchemaRegistry::EXPLAINER_ARTICLE_PARAGRAPH_MINIMUM;
+                $minBodyChars = RenderSchemaRegistry::EXPLAINER_ARTICLE_BODY_MIN_CHARS;
+                $minPubChars = RenderSchemaRegistry::EXPLAINER_PUBLISHABLE_MIN_CHARS;
+                $maxPubChars = RenderSchemaRegistry::EXPLAINER_PUBLISHABLE_MAX_CHARS;
+
+                $sectionCount = count($validSections);
+                $sectionsOk = is_array($rawSections)
+                    && $sectionCount === count($rawSections)
+                    && $sectionCount >= $minSections;
+                $recordCheck('article_sections_minimum', $sectionsOk, [
+                    'count' => $sectionCount,
+                    'minimum' => $minSections,
+                ]);
+
+                $paragraphCount = count($allParagraphs);
+                $paragraphsOk = $paragraphCount >= $minParagraphs;
+                $recordCheck('article_body_paragraph_minimum', $paragraphsOk, [
+                    'count' => $paragraphCount,
+                    'minimum' => $minParagraphs,
+                ]);
+
+                $bodyChars = mb_strlen(preg_replace('/\s+/u', '', implode("\n", $allParagraphs)) ?? '');
+                $bodyOk = $bodyChars >= $minBodyChars;
+                $recordCheck('article_body_complete_length', $bodyOk, [
+                    'chars' => $bodyChars,
+                    'minimum' => $minBodyChars,
+                ]);
+
+                $previewTitle = trim((string) ($normalized['title'] ?? ''));
+                $previewLines = ['# '.($previewTitle !== '' ? $previewTitle : '标题')];
+                $previewLead = trim((string) ($normalized['core_answer'] ?? ''));
+                if ($previewLead !== '') {
+                    $previewLines[] = '';
+                    $previewLines[] = $previewLead;
+                }
+                foreach ($validSections as $section) {
+                    $previewLines[] = '';
+                    $previewLines[] = '## '.$section['heading'];
+                    foreach ($section['paragraphs'] as $paragraph) {
+                        $previewLines[] = '';
+                        $previewLines[] = $paragraph;
+                    }
+                }
+                $pubChars = $validSections === []
+                    ? 0
+                    : mb_strlen(preg_replace('/\s+/u', '', implode("\n", $previewLines)) ?? '');
+                $pubOk = $sectionsOk && $pubChars >= $minPubChars && $pubChars <= $maxPubChars;
+                $recordCheck('publishable_article_2000_to_4000_chars', $pubOk, [
+                    'chars' => $pubChars,
+                    'minimum' => $minPubChars,
+                    'maximum' => $maxPubChars,
+                ]);
+
+                if (! ($sectionsOk && $paragraphsOk && $bodyOk && $pubOk)) {
+                    $failedFields[] = 'article_sections';
+                }
+
+                continue;
+            }
+
+            if ($field === 'research_basis') {
+                $rows = $normalized['research_basis'] ?? null;
+                $min = RenderSchemaRegistry::EXPLAINER_MINIMUMS['research_basis'];
+                $rawCount = is_array($rows) ? count($rows) : 0;
+                $completeRows = is_array($rows)
+                    && $rows !== []
+                    && $this->allItemsHaveNonEmptyKeys($rows, RenderSchemaRegistry::EXPLAINER_REQUIRED_ITEM_KEYS['research_basis']);
+                $minOk = is_array($rows) && $rawCount >= $min && $completeRows;
+                $recordCheck('research_basis_minimum', $minOk, [
+                    'count' => $rawCount,
+                    'minimum' => $min,
+                ]);
+                if (is_array($rows) && $rows !== [] && ! $completeRows) {
+                    $recordCheck('research_basis_fields_complete', false);
+                }
+
+                $blob = mb_strtolower($this->flattenStrings($rows));
+                $topicsOk = true;
+                foreach (RenderSchemaRegistry::EXPLAINER_RESEARCH_BASIS_TOPIC_RULES as $checkName => $keywords) {
+                    $ruleOk = $this->containsAnySubstring($blob, $keywords);
+                    $recordCheck($checkName, $ruleOk);
+                    if (! $ruleOk) {
+                        $topicsOk = false;
+                    }
+                }
+
+                if (! ($minOk && $topicsOk)) {
+                    $failedFields[] = 'research_basis';
+                }
+
+                continue;
+            }
+
+            if ($field === 'sources') {
+                $rows = $normalized['sources'] ?? null;
+                $min = RenderSchemaRegistry::EXPLAINER_MINIMUMS['sources'];
+                $rawCount = is_array($rows) ? count($rows) : 0;
+                $minOk = is_array($rows) && $rawCount >= $min;
+                $recordCheck('source_ledger_minimum', $minOk, [
+                    'count' => $rawCount,
+                    'minimum' => $min,
+                ]);
+                $completeOk = is_array($rows)
+                    && $rows !== []
+                    && $this->allItemsHaveNonEmptyKeys($rows, RenderSchemaRegistry::EXPLAINER_REQUIRED_ITEM_KEYS['sources']);
+                $recordCheck('source_ledger_fields_complete', $completeOk);
+
+                if (! ($minOk && $completeOk)) {
+                    $failedFields[] = 'sources';
+                }
+
+                continue;
+            }
+
+            if ($field === 'data_availability') {
+                $val = $normalized['data_availability'] ?? null;
+                $ok = is_array($val)
+                    && ! array_is_list($val)
+                    && is_string($val['status'] ?? null)
+                    && trim($val['status']) !== '';
+                $recordCheck('data_availability_declared', $ok);
+                if (! $ok) {
+                    $failedFields[] = 'data_availability';
+                }
+
+                continue;
+            }
+
+            if (isset(RenderSchemaRegistry::EXPLAINER_MINIMUMS[$field])) {
+                $min = RenderSchemaRegistry::EXPLAINER_MINIMUMS[$field];
+                $rows = $normalized[$field] ?? null;
+                $rawCount = is_array($rows) ? count($rows) : 0;
+                $minOk = is_array($rows) && $rawCount >= $min && $this->allItemsNonEmpty($rows);
+                $recordCheck("{$field}_minimum", $minOk, [
+                    'count' => $rawCount,
+                    'minimum' => $min,
+                ]);
+
+                $keysOk = true;
+                if (isset(RenderSchemaRegistry::EXPLAINER_REQUIRED_ITEM_KEYS[$field])) {
+                    $keysOk = is_array($rows)
+                        && $rows !== []
+                        && $this->allItemsHaveNonEmptyKeys($rows, RenderSchemaRegistry::EXPLAINER_REQUIRED_ITEM_KEYS[$field]);
+                    if (! $keysOk) {
+                        $recordCheck("{$field}_fields_complete", false);
+                    }
+                }
+
+                if (! ($minOk && $keysOk)) {
+                    $failedFields[] = $field;
+                }
+
+                continue;
+            }
+
+            if ($field === 'brand_insertions') {
+                $rows = $normalized['brand_insertions'] ?? null;
+                $present = array_key_exists('brand_insertions', $normalized) && is_array($rows);
+                $keysOk = $present && (
+                    $rows === []
+                    || $this->allItemsHaveNonEmptyKeys($rows, RenderSchemaRegistry::EXPLAINER_REQUIRED_ITEM_KEYS['brand_insertions'])
+                );
+                if (! ($present && $keysOk)) {
+                    $recordCheck('brand_insertions_complete', false);
+                    $failedFields[] = 'brand_insertions';
+                }
+
+                continue;
+            }
+
+            if (isset(RenderSchemaRegistry::EXPLAINER_REQUIRED_ITEM_KEYS[$field]) && ! empty($normalized[$field])) {
+                $rows = $normalized[$field];
+                $keysOk = is_array($rows)
+                    && $this->allItemsHaveNonEmptyKeys($rows, RenderSchemaRegistry::EXPLAINER_REQUIRED_ITEM_KEYS[$field]);
+                if (! $keysOk) {
+                    $recordCheck("{$field}_fields_complete", false);
+                    $failedFields[] = $field;
+                }
+            }
+        }
+
+        if ($failedFields === [] && $claimed === 0 && ! $hasExplicitEmptyBrandInsertions) {
+            $recordCheck('chunk_empty', false);
+            $failedFields = $fields;
+        }
+
+        $failedFields = array_values(array_unique($failedFields));
+        $issues = array_values(array_unique($issues));
+
+        return [
+            'passed' => $failedFields === [] && $issues === [],
+            'checks' => $checks,
+            'issues' => $issues,
+            'failed_fields' => $failedFields,
+        ];
+    }
+
+    /**
+     * @param  list<mixed>  $rows
+     */
+    private function allItemsNonEmpty(array $rows): bool
+    {
+        foreach ($rows as $row) {
+            if (! is_array($row) || $row === []) {
+                return false;
+            }
+            $hasText = false;
+            foreach ($row as $value) {
+                if (is_scalar($value) && trim((string) $value) !== '') {
+                    $hasText = true;
+                    break;
+                }
+            }
+            if (! $hasText) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  list<mixed>  $rows
+     * @param  list<string>  $requiredKeys
+     */
+    private function allItemsHaveNonEmptyKeys(array $rows, array $requiredKeys): bool
+    {
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                return false;
+            }
+            foreach ($requiredKeys as $key) {
+                if (! is_scalar($row[$key] ?? null) || trim((string) $row[$key]) === '') {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private function flattenStrings(mixed $value): string
+    {
+        if (is_scalar($value)) {
+            return (string) $value;
+        }
+        if (! is_array($value)) {
+            return '';
+        }
+        $parts = [];
+        foreach ($value as $k => $v) {
+            if (is_string($k)) {
+                $parts[] = $k;
+            }
+            $flat = $this->flattenStrings($v);
+            if ($flat !== '') {
+                $parts[] = $flat;
+            }
+        }
+
+        return implode(' ', $parts);
+    }
+
+    /**
+     * @param  list<string>  $needles
+     */
+    private function containsAnySubstring(string $haystack, array $needles): bool
+    {
+        foreach ($needles as $needle) {
+            if (str_contains($haystack, mb_strtolower($needle))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * A complete lead sentence can already satisfy the short-answer contract.
      * Keep that sentence verbatim instead of paying for a rewrite that may
      * repeat the same overlong answer. Never cut through a sentence.
@@ -169,14 +558,16 @@ class SkillChunkAssembly
             return $data;
         }
 
+        $min = RenderSchemaRegistry::EXPLAINER_CORE_ANSWER_MIN_CHARS;
+        $max = RenderSchemaRegistry::EXPLAINER_CORE_ANSWER_MAX_CHARS;
         $length = mb_strlen(preg_replace('/\s+/u', '', $answer) ?? '');
-        if ($length <= 120 || ! preg_match('/^(.+?[。！？])(?=\s*\S)/us', trim($answer), $match)) {
+        if ($length <= $max || ! preg_match('/^(.+?[。！？])(?=\s*\S)/us', trim($answer), $match)) {
             return $data;
         }
 
         $lead = trim($match[1]);
         $leadLength = mb_strlen(preg_replace('/\s+/u', '', $lead) ?? '');
-        if ($leadLength >= 80 && $leadLength <= 120) {
+        if ($leadLength >= $min && $leadLength <= $max) {
             $data['core_answer'] = $lead;
         }
 

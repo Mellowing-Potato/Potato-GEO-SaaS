@@ -363,6 +363,59 @@ class SkillChunkPlan
         return null;
     }
 
+    /**
+     * 解释型长文各段的质量契约与受控止损上限（与 RenderSchemaRegistry 及 Python 渲染脚本同源）。
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function explainerChunkContract(string $chunkKey): ?array
+    {
+        $baseKey = explode('.', $chunkKey)[0];
+
+        return match ($baseKey) {
+            'research_evidence' => [
+                'key' => 'research_evidence',
+                'max_recovery_calls' => RenderSchemaRegistry::EXPLAINER_MAX_CHUNK_RECOVERY_CALLS,
+                'minimums' => array_intersect_key(
+                    RenderSchemaRegistry::EXPLAINER_MINIMUMS,
+                    array_flip(['research_basis', 'sources', 'evidence_assessment', 'data_source_plan', 'fact_verification_matrix']),
+                ),
+                'research_topic_rules' => RenderSchemaRegistry::EXPLAINER_RESEARCH_BASIS_TOPIC_RULES,
+                'requires_data_availability_status' => true,
+            ],
+            'article_core' => [
+                'key' => 'article_core',
+                'max_recovery_calls' => RenderSchemaRegistry::EXPLAINER_MAX_CHUNK_RECOVERY_CALLS,
+                'required_scalars' => RenderSchemaRegistry::EXPLAINER_REQUIRED_SCALAR_FIELDS,
+                'core_answer_min_chars' => RenderSchemaRegistry::EXPLAINER_CORE_ANSWER_MIN_CHARS,
+                'core_answer_max_chars' => RenderSchemaRegistry::EXPLAINER_CORE_ANSWER_MAX_CHARS,
+                'section_minimum' => RenderSchemaRegistry::EXPLAINER_ARTICLE_SECTION_MINIMUM,
+                'paragraph_minimum' => RenderSchemaRegistry::EXPLAINER_ARTICLE_PARAGRAPH_MINIMUM,
+                'body_min_chars' => RenderSchemaRegistry::EXPLAINER_ARTICLE_BODY_MIN_CHARS,
+                'publishable_min_chars' => RenderSchemaRegistry::EXPLAINER_PUBLISHABLE_MIN_CHARS,
+                'publishable_max_chars' => RenderSchemaRegistry::EXPLAINER_PUBLISHABLE_MAX_CHARS,
+            ],
+            'knowledge_method' => [
+                'key' => 'knowledge_method',
+                'max_recovery_calls' => RenderSchemaRegistry::EXPLAINER_MAX_CHUNK_RECOVERY_CALLS,
+                'minimums' => array_intersect_key(
+                    RenderSchemaRegistry::EXPLAINER_MINIMUMS,
+                    array_flip(['entity_map', 'definitions', 'principles', 'steps', 'problem_type_map', 'audience_scenarios', 'selection_criteria', 'decision_paths', 'misconceptions']),
+                ),
+            ],
+            'brand_publish' => [
+                'key' => 'brand_publish',
+                'max_recovery_calls' => RenderSchemaRegistry::EXPLAINER_MAX_CHUNK_RECOVERY_CALLS,
+                'minimums' => array_intersect_key(
+                    RenderSchemaRegistry::EXPLAINER_MINIMUMS,
+                    array_flip(['faq', 'glossary', 'pre_publish_checks', 'schema_recommendations', 'measurement_plan', 'content_gap_opportunities']),
+                ),
+                'requires_brand_insertions_list' => true,
+            ],
+            default => null,
+        };
+    }
+
     /** 整份谱是不是分节谱。谱内不允许混用，取第一条判即可。 */
     public static function specsAreMarkdown(array $specs): bool
     {

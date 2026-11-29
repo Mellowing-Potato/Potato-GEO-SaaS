@@ -43,6 +43,92 @@ class RenderSchemaRegistry
         '落地路线',
     ];
 
+    public const EXPLAINER_CORE_ANSWER_MIN_CHARS = 80;
+
+    public const EXPLAINER_CORE_ANSWER_MAX_CHARS = 120;
+
+    public const EXPLAINER_ARTICLE_SECTION_MINIMUM = 6;
+
+    public const EXPLAINER_ARTICLE_PARAGRAPH_MINIMUM = 12;
+
+    public const EXPLAINER_ARTICLE_BODY_MIN_CHARS = 1400;
+
+    public const EXPLAINER_PUBLISHABLE_MIN_CHARS = 2000;
+
+    public const EXPLAINER_PUBLISHABLE_MAX_CHARS = 4000;
+
+    public const EXPLAINER_MAX_CHUNK_RECOVERY_CALLS = 1;
+
+    public const EXPLAINER_REQUIRED_SCALAR_FIELDS = [
+        'title',
+        'topic',
+        'target_brand',
+        'target_audience',
+        'use_case',
+    ];
+
+    /**
+     * 与 render_yao_geo_explainer_builder.py MINIMUMS + source_ledger_minimum 完全同源。
+     */
+    public const EXPLAINER_MINIMUMS = [
+        'article_sections' => self::EXPLAINER_ARTICLE_SECTION_MINIMUM,
+        'problem_type_map' => 3,
+        'audience_scenarios' => 2,
+        'research_basis' => 6,
+        'evidence_assessment' => 3,
+        'data_source_plan' => 3,
+        'fact_verification_matrix' => 3,
+        'entity_map' => 3,
+        'definitions' => 2,
+        'principles' => 2,
+        'steps' => 3,
+        'pre_publish_checks' => 3,
+        'selection_criteria' => 3,
+        'decision_paths' => 2,
+        'misconceptions' => 2,
+        'faq' => 3,
+        'glossary' => 3,
+        'schema_recommendations' => 2,
+        'measurement_plan' => 2,
+        'content_gap_opportunities' => 2,
+        'sources' => 8,
+    ];
+
+    /**
+     * 与 render_yao_geo_explainer_builder.py 第 1354–1360 行七类方法论检查逐项一致。
+     *
+     * @var array<string, list<string>>
+     */
+    public const EXPLAINER_RESEARCH_BASIS_TOPIC_RULES = [
+        'research_basis_geo' => ['geo'],
+        'research_basis_rag' => ['rag', 'retrieval'],
+        'research_basis_long_context' => ['lost in the middle', '长上下文'],
+        'research_basis_reasoning' => ['chain-of-thought', '推理'],
+        'research_basis_long_form_synthesis' => ['storm', 'multi-perspective', '多视角'],
+        'research_basis_structured_data' => ['schema.org', 'howto', 'faqpage'],
+        'research_basis_accessibility' => ['wcag', 'accessibility', '可访问'],
+    ];
+
+    /**
+     * 渲染脚本以字典下标直接访问或显式校验完整性的必填子键。
+     *
+     * @var array<string, list<string>>
+     */
+    public const EXPLAINER_REQUIRED_ITEM_KEYS = [
+        'research_basis' => ['paper', 'finding', 'design_rule'],
+        'sources' => ['label', 'locator', 'usage'],
+        'definitions' => ['term', 'definition'],
+        'principles' => ['title', 'explanation'],
+        'steps' => ['title', 'action'],
+        'selection_criteria' => ['criterion', 'how_to_judge', 'suitable_for', 'risk'],
+        'misconceptions' => ['mistake', 'correction', 'risk'],
+        'faq' => ['question', 'answer'],
+        'glossary' => ['term', 'definition'],
+        'brand_insertions' => ['position', 'suggestion', 'reason'],
+        'key_values' => ['key', 'value'],
+        'platform_notes' => ['platform', 'adaptation'],
+    ];
+
     /**
      * 获取指定 Skill 的 schema 定义
      *
@@ -198,9 +284,14 @@ class RenderSchemaRegistry
         }
 
         // 第三步：补齐 minimums（数组条目不足时复制最后一条填充）。
-        // 意图挖掘的条目是可交付研究结果，复制最后一条会制造“数量达标”的假象；
-        // 它的真实数量由分段完整性闸检查，不足时交给模型定向补写。
-        if (! empty($schema['minimums']) && ! str_contains($skillId, 'intent-miner') && ! str_contains($skillId, 'title-optimizer')) {
+        // 意图挖掘与解释型长文的条目是可交付研究与结构化依据，复制最后一条会制造“数量达标”的假象；
+        // 真实数量由分段完整性闸与 Python 渲染质量闸共同检查。
+        if (
+            ! empty($schema['minimums'])
+            && ! str_contains($skillId, 'intent-miner')
+            && ! str_contains($skillId, 'title-optimizer')
+            && ! str_contains($skillId, 'explainer')
+        ) {
             foreach ($schema['minimums'] as $field => $min) {
                 if (isset($data[$field]) && is_array($data[$field]) && count($data[$field]) < $min && count($data[$field]) > 0) {
                     $template = end($data[$field]);
@@ -464,6 +555,36 @@ class RenderSchemaRegistry
      */
     private function itemFields(string $skillId): array
     {
+        if (str_contains($skillId, 'explainer')) {
+            return [
+                'analysis_summary' => ['dimension', 'finding', 'action'],
+                'problem_type_map' => ['type', 'user_question', 'content_strategy', 'output_module'],
+                'audience_scenarios' => ['segment', 'scenario', 'needs', 'success_metric'],
+                'research_basis' => ['paper', 'finding', 'design_rule'],
+                'evidence_assessment' => ['claim', 'evidence_level', 'source', 'confidence', 'verification_needed'],
+                'data_source_plan' => ['source_type', 'source_examples', 'acquisition_method', 'use_in_report'],
+                'fact_verification_matrix' => ['fact', 'current_status', 'source_required', 'fallback_expression'],
+                'key_values' => ['key', 'value'],
+                'entity_map' => ['entity', 'role', 'disambiguation', 'evidence'],
+                'definitions' => ['term', 'definition'],
+                'principles' => ['title', 'explanation'],
+                'steps' => ['title', 'action', 'check'],
+                'pre_publish_checks' => ['check', 'method', 'pass_rule'],
+                'selection_criteria' => ['criterion', 'how_to_judge', 'suitable_for', 'risk'],
+                'decision_paths' => ['condition', 'recommendation', 'why', 'next_step'],
+                'misconceptions' => ['mistake', 'correction', 'risk'],
+                'brand_scenarios' => ['scenario', 'fit', 'boundary'],
+                'faq' => ['question', 'answer'],
+                'glossary' => ['term', 'definition'],
+                'brand_insertions' => ['position', 'suggestion', 'reason'],
+                'platform_notes' => ['platform', 'adaptation'],
+                'schema_recommendations' => ['type', 'use_case', 'required_fields', 'caveat'],
+                'measurement_plan' => ['signal', 'method', 'cadence'],
+                'content_gap_opportunities' => ['gap', 'why_it_matters', 'suggested_fix'],
+                'sources' => ['label', 'locator', 'date', 'usage'],
+            ];
+        }
+
         if (! str_contains($skillId, 'intent-miner')) {
             return [];
         }
@@ -501,7 +622,78 @@ class RenderSchemaRegistry
             $data['sections'] = $this->normalizeSections($data['sections']);
         }
 
+        if (str_contains($skillId, 'explainer')) {
+            if (array_key_exists('article_sections', $data)) {
+                $data['article_sections'] = $this->normalizeExplainerArticleSections($data['article_sections']);
+            }
+            if (array_key_exists('example', $data) && is_array($data['example']) && array_is_list($data['example'])) {
+                $first = $data['example'][0] ?? null;
+                if (is_array($first) && array_is_list($first)) {
+                    $data['example'] = [
+                        'title' => (string) ($first[0] ?? ''),
+                        'paragraphs' => array_values(array_filter(array_map('strval', array_slice($first, 1)))),
+                    ];
+                } elseif (is_string($first)) {
+                    $data['example'] = [
+                        'title' => $first,
+                        'paragraphs' => array_values(array_filter(array_map('strval', array_slice($data['example'], 1)))),
+                    ];
+                } else {
+                    $data['example'] = ['title' => '', 'paragraphs' => []];
+                }
+            }
+        }
+
         return $data;
+    }
+
+    /**
+     * 归一解释型长文正文小节形状；已是合规关联数组时原样保留引用与键序。
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function normalizeExplainerArticleSections(mixed $value): array
+    {
+        if (! is_array($value) || $value === []) {
+            return [];
+        }
+        if (! array_is_list($value)) {
+            $value = array_intersect(array_keys($value), ['heading', 'title', 'paragraphs', 'body', 'content']) !== []
+                ? [$value]
+                : array_values($value);
+        }
+
+        $sections = [];
+        foreach ($value as $section) {
+            if (! is_array($section) || $section === []) {
+                continue;
+            }
+            if (array_is_list($section)) {
+                $sections[] = [
+                    'heading' => (string) ($section[0] ?? ''),
+                    'paragraphs' => array_values(array_map('strval', array_slice($section, 1))),
+                ];
+
+                continue;
+            }
+            if (isset($section['heading']) && is_array($section['paragraphs'] ?? null) && array_is_list($section['paragraphs'])) {
+                $sections[] = $section;
+
+                continue;
+            }
+            $heading = (string) ($section['heading'] ?? $section['title'] ?? '');
+            $paragraphs = $section['paragraphs'] ?? $section['body'] ?? $section['content'] ?? [];
+            if (! is_array($paragraphs)) {
+                $paragraphs = $paragraphs === null || $paragraphs === '' ? [] : [(string) $paragraphs];
+            } else {
+                $paragraphs = array_values($paragraphs);
+            }
+            $section['heading'] = $heading;
+            $section['paragraphs'] = $paragraphs;
+            $sections[] = $section;
+        }
+
+        return $sections;
     }
 
     /**
@@ -852,53 +1044,87 @@ class RenderSchemaRegistry
     {
         return [
             'required' => [
-                'title' => 'string — 文章标题',
-                'topic' => 'string — 主题',
-                'target_brand' => 'string — 目标品牌',
-                'target_audience' => 'string — 目标受众',
-                'use_case' => 'string — 使用场景',
-                'core_answer' => 'string — 80-120 字核心回答',
-                'research_basis' => 'array — 至少 6 条研究依据 [{paper, finding, design_rule}]',
+                'title' => 'string — 文章标题（必填非空）',
+                'topic' => 'string — 解释主题（必填非空，聚焦单一具体问题）',
+                'target_brand' => 'string — 目标品牌（必填非空）',
+                'target_audience' => 'string — 目标受众（必填非空）',
+                'use_case' => 'string — 使用场景（必填非空）',
+                'core_answer' => sprintf(
+                    'string — 去空白后 %d-%d 字核心回答（直接给出结论与适用前提）',
+                    self::EXPLAINER_CORE_ANSWER_MIN_CHARS,
+                    self::EXPLAINER_CORE_ANSWER_MAX_CHARS,
+                ),
+                'article_sections' => sprintf(
+                    'array — 可发布文章主体 [{heading, paragraphs}]；至少 %d 节、全文至少 %d 段、段落正文至少 %d 字，拼合标题与核心回答后全文须在 %d-%d 字',
+                    self::EXPLAINER_ARTICLE_SECTION_MINIMUM,
+                    self::EXPLAINER_ARTICLE_PARAGRAPH_MINIMUM,
+                    self::EXPLAINER_ARTICLE_BODY_MIN_CHARS,
+                    self::EXPLAINER_PUBLISHABLE_MIN_CHARS,
+                    self::EXPLAINER_PUBLISHABLE_MAX_CHARS,
+                ),
+                'research_basis' => 'array — 至少 6 条公开方法论与标准依据 [{paper, finding, design_rule}]，须完整覆盖 GEO、RAG/retrieval、长上下文/Lost in the Middle、推理/Chain-of-Thought、多视角/multi-perspective/STORM、Schema.org/FAQPage/HowTo、WCAG/accessibility/可访问 七类方法论维度',
+                'sources' => 'array — 至少 8 条来源账本 [{label, locator, date, usage}]，label/locator/usage 必填非空；缺少已核验外部链接时 locator 必须如实填写「用户提交资料（待外部核验）」或「待补充官方页面链接」，严禁虚构 URL',
+                'evidence_assessment' => 'array — 至少 3 条证据分级 [{claim, evidence_level, source, confidence, verification_needed}]',
+                'data_availability' => 'object — 真实数据接入状态 {status(必填非空), usable_data, missing_data, safe_conclusion, next_action}',
+                'data_source_plan' => 'array — 至少 3 条真实数据采集计划 [{source_type, source_examples, acquisition_method, use_in_report}]',
+                'fact_verification_matrix' => 'array — 至少 3 条事实核验矩阵 [{fact, current_status, source_required, fallback_expression}]',
+                'entity_map' => 'array — 至少 3 条实体与术语地图 [{entity, role, disambiguation, evidence}]',
                 'definitions' => 'array — 至少 2 条定义 [{term, definition}]',
                 'principles' => 'array — 至少 2 条原理 [{title, explanation}]',
                 'steps' => 'array — 至少 3 个步骤 [{title, action, check}]',
+                'problem_type_map' => 'array — 至少 3 条问题类型与意图矩阵 [{type, user_question, content_strategy, output_module}]',
+                'audience_scenarios' => 'array — 至少 2 条读者场景与任务边界 [{segment, scenario, needs, success_metric}]',
                 'selection_criteria' => 'array — 至少 3 条选择标准 [{criterion, how_to_judge, suitable_for, risk}]',
+                'decision_paths' => 'array — 至少 2 条决策路径 [{condition, recommendation, why, next_step}]',
                 'misconceptions' => 'array — 至少 2 条常见误区 [{mistake, correction, risk}]',
+                'example' => 'object — 示例说明 {title, paragraphs}',
                 'faq' => 'array — 至少 3 条 FAQ [{question, answer}]',
                 'glossary' => 'array — 至少 3 条术语 [{term, definition}]',
-                'brand_insertions' => 'array — 品牌植入建议 [{position, suggestion, reason}]',
-                'sources' => 'array — 至少 8 条来源 [{label, locator, usage}]',
+                'brand_insertions' => 'array — 品牌自然植入建议 [{position, suggestion, reason}]（不植入时输出空数组 []）',
+                'pre_publish_checks' => 'array — 至少 3 条操作前检查清单 [{check, method, pass_rule}]',
+                'schema_recommendations' => 'array — 至少 2 条结构化数据建议 [{type, use_case, required_fields, caveat}]',
+                'measurement_plan' => 'array — 至少 2 条效果衡量建议 [{signal, method, cadence}]',
+                'content_gap_opportunities' => 'array — 至少 2 条内容缺口建议 [{gap, why_it_matters, suggested_fix}]',
             ],
-            'nested' => [],
-            'minimums' => [
-                'article_sections' => 6,
-                'research_basis' => 6,
-                'evidence_assessment' => 3,
-                'data_source_plan' => 3,
-                'fact_verification_matrix' => 3,
-                'entity_map' => 3,
-                'definitions' => 2,
-                'principles' => 2,
-                'steps' => 3,
-                'pre_publish_checks' => 3,
-                'selection_criteria' => 3,
-                'decision_paths' => 2,
-                'misconceptions' => 2,
-                'faq' => 3,
-                'glossary' => 3,
-                'schema_recommendations' => 2,
-                'measurement_plan' => 2,
-                'content_gap_opportunities' => 2,
-                'sources' => 8,
+            'nested' => [
+                'article_sections[]' => [
+                    'heading' => 'string — 小节标题（必填非空）',
+                    'paragraphs' => 'array of non-empty strings — 每节建议 2-3 段完整正文，全篇合计不少于 12 段',
+                ],
+                'research_basis[]' => [
+                    'paper' => 'string — 公开方法论/标准类别或已知文献名称（不确定具体题录时写方法论/标准类别名，严禁虚构论文标题或年份）',
+                    'finding' => 'string — 该方法论或标准对信息组织的设计启发',
+                    'design_rule' => 'string — 本文对应的结构与写作规则',
+                ],
+                'sources[]' => [
+                    'label' => 'string — 来源名称（必填非空）',
+                    'locator' => 'string — 真实已提供定位符，或如实填写「用户提交资料（待外部核验）」「待补充官方页面链接」（必填非空，严禁编造 https 链接）',
+                    'date' => 'string — 已知日期或「待核验」',
+                    'usage' => 'string — 在本文或报告中的用途（必填非空）',
+                ],
+                'data_availability' => [
+                    'status' => 'string — 当前数据可用性状态（如 limited / partial，必填非空）',
+                    'usable_data' => 'string or array — 本次已明确提供的数据',
+                    'missing_data' => 'string or array — 仍缺失需客户补充的数据',
+                    'safe_conclusion' => 'string — 当前证据下允许得出的安全结论边界',
+                    'next_action' => 'string — 下一步真实资料补充动作',
+                ],
+                'example' => [
+                    'title' => 'string — 示例标题',
+                    'paragraphs' => 'array of strings — 示例说明段落（禁止编造未经提供的客户案例数据）',
+                ],
             ],
+            'minimums' => self::EXPLAINER_MINIMUMS,
             'defaults' => [
                 'skill_id' => 'yao-geo-explainer-builder',
                 'slug' => '',
                 'analysis_date' => '',
+                'sensitive_domain' => '否',
                 'max_brand_mentions' => 3,
                 'brand_insertion_allowed' => true,
                 'key_values' => [],
                 'brand_scenarios' => [],
+                'brand_insertions' => [],
                 'platform_notes' => [],
                 'compliance_notes' => [],
                 'pending_confirmations' => [],
@@ -911,13 +1137,17 @@ class RenderSchemaRegistry
                 'data_source_plan' => [],
                 'fact_verification_matrix' => [],
                 'entity_map' => [],
+                'example' => ['title' => '', 'paragraphs' => []],
                 'pre_publish_checks' => [],
                 'decision_paths' => [],
                 'schema_recommendations' => [],
                 'measurement_plan' => [],
                 'content_gap_opportunities' => [],
             ],
-            'prompt_hint' => '这是一个非常复杂的报告结构，包含 16 个必须字段和 20+ 个数组字段。每个数组有最低条目数要求。article_sections 是文章正文主体，至少 6 个段落。sources 至少 8 条来源引用。',
+            'prompt_hint' => '必须严格区分「GEO/RAG 方法论理论框架」与「本客户真实项目事实证据」：'
+                .'research_basis 至少 6 条，用于记录公开方法论与技术标准框架（须覆盖 GEO、RAG/retrieval、长上下文/Lost in the Middle、推理/Chain-of-Thought、多视角/multi-perspective/STORM、Schema.org/FAQPage/HowTo、WCAG/accessibility/可访问 七类维度，严禁虚构论文题录，更不得当作客户事实证据）；'
+                .'sources 至少 8 条且 label/locator/usage 均非空，缺少真实外部来源时 locator 须如实写「用户提交资料（待外部核验）」或「待补充官方页面链接」，严禁编造客户事实或虚构 URL。'
+                .'article_sections 至少 6 节、12 段、段落正文不少于 1400 字，拼合标题与 80-120 字 core_answer 后可发布正文须在 2000-4000 字；problem_type_map 至少 3 条，audience_scenarios 至少 2 条。',
         ];
     }
 

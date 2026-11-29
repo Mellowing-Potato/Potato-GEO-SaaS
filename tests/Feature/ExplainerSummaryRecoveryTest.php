@@ -124,12 +124,16 @@ class ExplainerSummaryRecoveryTest extends TestCase
     {
         [$failed, $calls] = $this->runWithAnswer(str_repeat('字', 79), str_repeat('仍', 79));
         $this->assertFalse($failed->success);
-        $this->assertCount(5, $calls);
+        $this->assertCount(3, $calls);
         $this->assertSame(['core_answer'], $failed->intermediateData['chunk_meta']['article_core']['missing_fields']);
+        $this->assertSame('article_core', $failed->intermediateData['early_stopped_at']);
+        $this->assertSame(['knowledge_method', 'brand_publish'], $failed->intermediateData['skipped_chunks']);
         [$exhausted, $calls] = $this->runWithAnswer(str_repeat('字', 79), null, 0);
         $this->assertFalse($exhausted->success);
-        $this->assertCount(4, $calls);
+        $this->assertCount(2, $calls);
         $this->assertSame('call_budget_exhausted', $exhausted->intermediateData['chunk_meta']['article_core']['recovery_skipped']);
+        $this->assertSame('article_core', $exhausted->intermediateData['early_stopped_at']);
+        $this->assertSame(['knowledge_method', 'brand_publish'], $exhausted->intermediateData['skipped_chunks']);
     }
 
     private function runWithAnswer(string $answer, ?string $repair = null, int $budget = 6, bool $brokenCoreJson = false, bool $relay = false): array
@@ -144,11 +148,20 @@ class ExplainerSummaryRecoveryTest extends TestCase
             'skill_name' => '解释文章', 'category' => SkillCategory::GeoResearch->value,
             'stage_index' => 2, 'status' => 'running', 'execution_mode' => 'async', 'input_data' => [],
         ]);
+        $validChunks = \Tests\Support\ExplainerContractFixtures::validChunks();
+        $coreSections = $validChunks['article_core']['article_sections'];
+        $coreSections[0]['paragraphs'][0] = '正文保留';
+        // Keep article_sections last so $brokenCoreJson strips the outer array closer.
+        $coreResponse = $validChunks['article_core'];
+        unset($coreResponse['article_sections']);
+        $coreResponse['title'] = '原文标题';
+        $coreResponse['core_answer'] = $answer;
+        $coreResponse['article_sections'] = $coreSections;
         $responses = [
-            ['research_basis' => [['研究依据']]],
-            ['title' => '原文标题', 'core_answer' => $answer, 'article_sections' => [['heading' => '正文', 'paragraphs' => ['正文保留']]]],
-            ['key_values' => [['价值']]],
-            ['faq' => [['问题', '回答']]],
+            $validChunks['research_evidence'],
+            $coreResponse,
+            $validChunks['knowledge_method'],
+            $validChunks['brand_publish'],
         ];
         if ($repair !== null) {
             array_splice($responses, 2, 0, [['core_answer' => $repair]]);

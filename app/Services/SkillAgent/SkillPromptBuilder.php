@@ -107,10 +107,20 @@ class SkillPromptBuilder
         } elseif ($assets->exampleJsonSchema) {
             $example = json_decode($assets->exampleJsonSchema, true);
             $scopedExample = is_array($example) ? array_intersect_key($example, array_flip($spec['fields'])) : [];
-            $parts[] = "\n## 报告结构参考（字段定义与列结构以此为准）";
-            $parts[] = $scopedExample !== []
-                ? json_encode($scopedExample, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
-                : $assets->exampleJsonSchema;
+            if ($scopedExample !== []) {
+                $parts[] = "\n## 报告结构参考（字段定义与列结构以此为准）";
+                $parts[] = json_encode($scopedExample, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                if (str_contains($brief->skillId, 'explainer-builder') && $this->hasExplainerContractFields($spec['fields'])) {
+                    $parts[] = "\n".$this->renderSchemaRegistry->buildSchemaPrompt($brief->skillId, $spec['fields']);
+                }
+            } elseif (str_contains($brief->skillId, 'explainer-builder') && $this->hasExplainerContractFields($spec['fields'])) {
+                $parts[] = "\n".$this->renderSchemaRegistry->buildSchemaPrompt($brief->skillId, $spec['fields']);
+            } else {
+                $parts[] = "\n## 报告结构参考（字段定义与列结构以此为准）";
+                $parts[] = $assets->exampleJsonSchema;
+            }
+        } elseif (str_contains($brief->skillId, 'explainer-builder') && $this->hasExplainerContractFields($spec['fields'])) {
+            $parts[] = "\n".$this->renderSchemaRegistry->buildSchemaPrompt($brief->skillId, $spec['fields']);
         }
 
         $fieldList = implode('、', $spec['fields']);
@@ -125,20 +135,80 @@ class SkillPromptBuilder
         $parts[] = '5. 表格单元格用简洁短句，避免反复解释相同内容；不得靠省略字段、减少必需条目或编造来源来缩短输出';
 
         if (str_contains($brief->skillId, 'explainer-builder')) {
-            $parts = array_merge($parts, $this->explainerFactDisciplineSection($spec['key'] ?? null));
+            $baseChunkKey = isset($spec['key']) && is_string($spec['key']) ? explode('.', $spec['key'])[0] : null;
+            $parts = array_merge($parts, $this->explainerFactDisciplineSection($baseChunkKey));
             if (in_array('core_answer', $spec['fields'], true)) {
-                $parts[] = 'core_answer 必须为 80–120 个 Unicode 字符（去掉空白后计数，含标点），建议写约 100 字；输出前检查字数。';
+                $parts[] = sprintf(
+                    'core_answer 必须为 %d–%d 个 Unicode 字符（去掉空白后计数，含标点），建议写约 100 字；输出前检查字数。',
+                    RenderSchemaRegistry::EXPLAINER_CORE_ANSWER_MIN_CHARS,
+                    RenderSchemaRegistry::EXPLAINER_CORE_ANSWER_MAX_CHARS,
+                );
                 if (is_string($spec['original_core_answer'] ?? null) && trim($spec['original_core_answer']) !== '') {
                     $parts[] = '只调整下面核心回答的篇幅，保留原意，不增加未经提供的事实、数字或承诺：'.$spec['original_core_answer'];
                 }
             }
-            if (($spec['key'] ?? '') === 'article_core') {
-                $parts[] = 'article_sections 是最终保存到文章库的可发布正文；正文合计 2000-4000 个中文字符（不含研究、方法和治理字段），每节写 2-4 个完整段落';
-                $parts[] = '正文只聚焦用户填写的一个问题和一个行业场景，不要把项目资料里的多个目标市场拼成一篇泛文；目标品牌在正文中不得超过 max_brand_mentions 次';
-            }
+            $parts = array_merge($parts, $this->explainerChunkContractLines($spec, $baseChunkKey));
         }
 
         return implode("\n", $parts);
+    }
+
+    /**
+     * @param  list<string>  $fields
+     */
+    private function hasExplainerContractFields(array $fields): bool
+    {
+        $known = array_merge(...array_column(SkillChunkPlan::EXPLAINER_CHUNKS, 'fields'));
+
+        return array_intersect($fields, $known) !== [];
+    }
+
+    /**
+     * 按分段契约注入精确字数预算、必填条目下限、方法论/客户证据边界与受控补写预算说明。
+     *
+     * @return list<string>
+     */
+    private function explainerChunkContractLines(array $spec, ?string $baseChunkKey): array
+    {
+        $lines = [];
+        $contract = $baseChunkKey !== null ? SkillChunkPlan::explainerChunkContract($baseChunkKey) : null;
+        $fields = $spec['fields'] ?? [];
+
+        if ($baseChunkKey === 'research_evidence' && $contract !== null) {
+            $lines[] = '必须严格区分「GEO/RAG 方法论理论框架」与「本客户真实项目事实证据」：'
+                .'research_basis（至少 6 条 [{paper, finding, design_rule}]）仅记录公开方法论与标准设计依据，必须完整覆盖 GEO、RAG/retrieval、长上下文/Lost in the Middle、推理/Chain-of-Thought、多视角/multi-perspective/STORM、Schema.org/FAQPage/HowTo、WCAG/accessibility/可访问 七类维度；不确定具体文献题录时如实写方法论或标准类别名，严禁虚构论文标题、年份或 DOI，更不得当作客户事实证据。';
+            $lines[] = 'sources（至少 8 条 [{label, locator, date, usage}]，label/locator/usage 必填非空）、evidence_assessment（至少 3 条）、data_availability（对象且 status 必填非空）、data_source_plan（至少 3 条）、fact_verification_matrix（至少 3 条）记录本客户项目事实与待核验台账；缺少本次明确提供的真实外部链接时，locator 必须如实填写「用户提交资料（待外部核验）」或「待补充官方页面链接」（date 填「待核验」），严禁编造客户事实或虚构 https 引用链接。';
+        } elseif ($baseChunkKey === 'article_core' && $contract !== null && in_array('article_sections', $fields, true)) {
+            $lines[] = 'article_sections 是最终保存到文章库的可发布正文；正文合计 2000-4000 个中文字符（不含研究、方法和治理字段），每节写 2-4 个完整段落';
+            $lines[] = '正文只聚焦用户填写的一个问题和一个行业场景，不要把项目资料里的多个目标市场拼成一篇泛文；目标品牌在正文中不得超过 max_brand_mentions 次';
+            $lines[] = sprintf(
+                '硬性结构与字数预算：title、topic、target_brand、target_audience、use_case 均必填非空；article_sections 至少 %d 节（建议 6-8 节），全篇 paragraphs 合计至少 %d 段，段落正文至少 %d 字；建议每节规划 320-450 字，使拼合标题与核心回答后的可发布全文稳健落在 %d-%d 字区间（建议目标 2300-3400 字）。',
+                $contract['section_minimum'],
+                $contract['paragraph_minimum'],
+                $contract['body_min_chars'],
+                $contract['publishable_min_chars'],
+                $contract['publishable_max_chars'],
+            );
+        } elseif ($baseChunkKey === 'knowledge_method' && $contract !== null) {
+            $lines[] = '本段数组最少条目硬性要求：problem_type_map 至少 3 条、audience_scenarios 至少 2 条、entity_map 至少 3 条、definitions 至少 2 条、principles 至少 2 条、steps 至少 3 条、selection_criteria 至少 3 条、decision_paths 至少 2 条、misconceptions 至少 2 条；example 为 {title, paragraphs} 对象，禁止编造未经提供的客户案例或量化效果。';
+        } elseif ($baseChunkKey === 'brand_publish' && $contract !== null) {
+            $lines[] = '本段数组最少条目硬性要求：faq 至少 3 条、glossary 至少 3 条、pre_publish_checks 至少 3 条、schema_recommendations 至少 2 条、measurement_plan 至少 2 条、content_gap_opportunities 至少 2 条，并输出 brand_insertions 数组（不植入时输出 []）。';
+        }
+
+        $recovery = $spec['recovery_context'] ?? null;
+        if (is_array($recovery)) {
+            $issues = array_values(array_filter($recovery['quality_issues'] ?? [], 'is_string'));
+            $remaining = (int) ($recovery['remaining_recovery_calls'] ?? 0);
+            $maxCalls = (int) ($recovery['max_recovery_calls'] ?? RenderSchemaRegistry::EXPLAINER_MAX_CHUNK_RECOVERY_CALLS);
+            $lines[] = sprintf(
+                '本次为受控补写（本执行最多允许 %d 次补写，本次使用后剩余 %d 次）：上轮未达标检查项为「%s」。仅补齐本段列出的缺失或未达标字段，严禁为凑字数或凑条目而编造不存在的客户事实或虚构引用链接。',
+                $maxCalls,
+                $remaining,
+                $issues !== [] ? implode('、', $issues) : implode('、', $fields),
+            );
+        }
+
+        return $lines;
     }
 
     /**
@@ -327,6 +397,10 @@ class SkillPromptBuilder
         if (str_contains($brief->skillId, 'explainer-builder')) {
             $parts = array_merge($parts, $this->explainerFactDisciplineSection());
             $parts[] = 'core_answer 必须为 80–120 个 Unicode 字符（去掉空白后计数，含标点）；输出前检查字数。';
+            if ($hasRenderPipeline) {
+                $parts[] = 'article_sections 至少 6 节、12 段、段落正文不少于 1400 字，拼合标题与 core_answer 后可发布全文须为 2000–4000 字；problem_type_map 至少 3 条，audience_scenarios 至少 2 条。';
+                $parts[] = 'research_basis（至少 6 条）记录公开 GEO/RAG 方法论理论框架，必须覆盖 GEO、RAG/retrieval、长上下文/Lost in the Middle、推理/Chain-of-Thought、多视角/multi-perspective/STORM、Schema.org/FAQPage/HowTo、WCAG/accessibility/可访问 七类维度且不得虚构论文题录；sources（至少 8 条且 label/locator/usage 非空）记录本客户项目证据，缺外部链接时 locator 如实写「用户提交资料（待外部核验）」或「待补充官方页面链接」，严禁编造客户事实或虚构 URL。';
+            }
         }
         if (str_contains($brief->skillId, 'brand-graph')) {
             $parts = array_merge($parts, $this->brandGraphFactDisciplineSection());

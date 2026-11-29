@@ -124,6 +124,9 @@ class SkillChunkRunner
             if (microtime(true) - $state['started_at']
                 + (int) config('geo.model_http_timeout', 280) > $recoveryDeadline) {
                 $state['chunk_meta'][$key]['recovery_skipped'] = 'insufficient_time';
+                if (str_contains($brief->skillId, 'explainer-builder') && (bool) config('geo.chunk_strict', true)) {
+                    $this->stopRemainingExplainerChunks($state, $key);
+                }
 
                 return null;
             }
@@ -196,8 +199,9 @@ class SkillChunkRunner
         }
         // length 即使碰巧形成合法 JSON，也不代表报告写完；绝不修补括号后合并。
         $truncated = $llm->finishReason === 'length';
+        $isExplainer = str_contains($brief->skillId, 'explainer-builder');
         if ($parsed && ! $truncated) {
-            if (str_contains($brief->skillId, 'intent-miner')) {
+            if (str_contains($brief->skillId, 'intent-miner') || $isExplainer) {
                 $chunkData = $this->renderSchemaRegistry->normalizeProvidedInput($brief->skillId, $chunkData);
             }
             $state['chunk_outputs'][$key] = array_replace(
@@ -215,14 +219,42 @@ class SkillChunkRunner
 
         $output = $state['chunk_outputs'][$key] ?? [];
         $state['merged'] = $this->chunkAssembly->merge($state['merged'], $output, $parent['fields']);
-        $issues = $this->chunkAssembly->fieldIssues($brief->skillId, $output, $parent['fields']);
-        $state['chunk_meta'][$key] = array_merge($state['chunk_meta'][$key], [
+        if ($isExplainer && array_key_exists('brand_insertions', $output) && is_array($output['brand_insertions'])) {
+            $state['merged']['brand_insertions'] = $output['brand_insertions'];
+        }
+
+        $explainerAudit = $isExplainer
+            ? $this->chunkAssembly->explainerQualityReport($output, $parent['fields'])
+            : null;
+        $issues = $explainerAudit !== null
+            ? $explainerAudit['failed_fields']
+            : $this->chunkAssembly->fieldIssues($brief->skillId, $output, $parent['fields']);
+
+        $metaPatch = [
             'ok' => $llm->success,
             'parsed' => $parsed,
+            'truncated' => $truncated,
             'fields' => $this->chunkAssembly->countClaimed($output, $parent['fields']),
             'complete' => $issues === [],
             'missing_fields' => $issues,
-        ]);
+        ];
+        if ($explainerAudit !== null) {
+            $checks = $explainerAudit['checks'];
+            $qualityIssues = $explainerAudit['issues'];
+            if (! $llm->success) {
+                array_unshift($checks, ['name' => 'chunk_model_call_succeeded', 'passed' => false]);
+                array_unshift($qualityIssues, 'chunk_model_call_succeeded');
+            } elseif ($truncated) {
+                array_unshift($checks, ['name' => 'chunk_not_truncated', 'passed' => false]);
+                array_unshift($qualityIssues, 'chunk_not_truncated');
+            } elseif (! $parsed) {
+                array_unshift($checks, ['name' => 'chunk_json_parsed', 'passed' => false]);
+                array_unshift($qualityIssues, 'chunk_json_parsed');
+            }
+            $metaPatch['quality_checks'] = $checks;
+            $metaPatch['quality_issues'] = array_values(array_unique($qualityIssues));
+        }
+        $state['chunk_meta'][$key] = array_merge($state['chunk_meta'][$key], $metaPatch);
 
         // 只处理有确定结果的截断/漏字段，不对超时、网络错误盲目重放。成功的原段不重跑。
         //
@@ -240,23 +272,85 @@ class SkillChunkRunner
         // `count($spec['fields']) > 1` 的条件是为字段谱写的 —— 单字段段被截断，
         // 拆开重来还是同一个字段、还是同样长，白花钱。分节谱不一样：重写会把篇幅
         // 目标压到七成（见 repairTasksFor），是有可能写完的，值这一次调用。
-        $canRecover = ! $task['recovery'] && $llm->success && $issues !== []
-            && (! $truncated
-                || (mb_strlen(trim($llm->content ?? '')) >= SkillChunkPlan::MIN_USABLE_OUTPUT_CHARS
-                    && ($markdown || count($spec['fields']) > 1)));
+        //
+        // R7 解释型长文：仅允许针对已成功返回、未截断、状态确定的本段缺口执行受控补写
+        // （整单上限 EXPLAINER_MAX_CHUNK_RECOVERY_CALLS=1 次）；若无法补写或补写后仍不合格，
+        // 立即早停止损，不再发起后续分段请求烧用户额度。
+        $canRecover = ! $task['recovery']
+            && $llm->success
+            && ($llm->gateway['status'] ?? null) !== 'unknown'
+            && $issues !== []
+            && ($isExplainer
+                ? ! $truncated
+                : (! $truncated
+                    || (mb_strlen(trim($llm->content ?? '')) >= SkillChunkPlan::MIN_USABLE_OUTPUT_CHARS
+                        && ($markdown || count($spec['fields']) > 1))));
         $repairs = $canRecover ? $this->chunkAssembly->repairTasks($brief->skillId, $parent, $key, $issues, $truncated) : [];
-        if (str_contains($brief->skillId, 'explainer-builder') && $issues === ['core_answer'] && isset($repairs[0])) {
-            $repairs[0]['spec']['original_core_answer'] = is_string($output['core_answer'] ?? null)
-                ? $output['core_answer'] : '';
+        $effectiveRecoveryBudget = $isExplainer
+            ? min(
+                $state['recovery_calls_left'],
+                max(0, RenderSchemaRegistry::EXPLAINER_MAX_CHUNK_RECOVERY_CALLS - (int) ($state['explainer_recovery_used'] ?? 0)),
+            )
+            : $state['recovery_calls_left'];
+
+        if ($isExplainer && isset($repairs[0])) {
+            if ($issues === ['core_answer']) {
+                $repairs[0]['spec']['original_core_answer'] = is_string($output['core_answer'] ?? null)
+                    ? $output['core_answer'] : '';
+            }
+            if (($metaPatch['quality_issues'] ?? []) !== []) {
+                $repairs[0]['spec']['recovery_context'] = [
+                    'quality_issues' => $metaPatch['quality_issues'],
+                    'max_recovery_calls' => RenderSchemaRegistry::EXPLAINER_MAX_CHUNK_RECOVERY_CALLS,
+                    'remaining_recovery_calls' => max(0, $effectiveRecoveryBudget - count($repairs)),
+                ];
+            }
         }
-        if ($repairs !== [] && count($repairs) <= $state['recovery_calls_left']) {
+
+        $repairsScheduled = false;
+        if ($repairs !== [] && count($repairs) <= $effectiveRecoveryBudget) {
             $state['recovery_calls_left'] -= count($repairs);
+            if ($isExplainer) {
+                $state['explainer_recovery_used'] = (int) ($state['explainer_recovery_used'] ?? 0) + count($repairs);
+            }
             // 先完成本段，后续评分/选题才能引用最终问题编号。
             array_splice($state['pending'], 0, 0, $repairs);
+            $repairsScheduled = true;
         } elseif ($repairs !== []) {
             $state['chunk_meta'][$key]['recovery_skipped'] = 'call_budget_exhausted';
         }
 
+        if ($isExplainer && (bool) config('geo.chunk_strict', true) && $issues !== [] && ! $repairsScheduled) {
+            $this->stopRemainingExplainerChunks($state, $key);
+        }
+
         return $llm;
+    }
+
+    /**
+     * 解释型长文分段早停止损：当前段未通过契约校验且不再安排受控补写时，
+     * 立即清空后续待执行分段，避免继续消耗用户模型额度。
+     */
+    private function stopRemainingExplainerChunks(array &$state, string $failedChunkKey): void
+    {
+        if ($state['pending'] === []) {
+            return;
+        }
+
+        $skipped = [];
+        foreach ($state['pending'] as $queued) {
+            $queuedKey = $queued['parent']['key'] ?? $queued['spec']['key'] ?? null;
+            if (is_string($queuedKey)
+                && $queuedKey !== ''
+                && $queuedKey !== $failedChunkKey
+                && ! in_array($queuedKey, $skipped, true)) {
+                $skipped[] = $queuedKey;
+            }
+        }
+
+        $state['pending'] = [];
+        $state['early_stopped_at'] = $failedChunkKey;
+        $state['skipped_chunks'] = $skipped;
+        $state['chunk_meta'][$failedChunkKey]['stopped_subsequent_chunks'] = $skipped;
     }
 }
