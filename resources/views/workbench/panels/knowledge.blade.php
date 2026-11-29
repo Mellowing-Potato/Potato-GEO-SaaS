@@ -12,6 +12,7 @@
                             <span class="spacer"></span>
                             <button class="button primary small" id="createKnowledgeBaseButton" type="button" data-kb-only="bases">新建知识库</button>
                             <button class="button secondary small" id="reloadKnowledgeBasesButton" type="button" data-kb-only="bases">刷新</button>
+                            <button class="button danger small" id="kbWorkspacePurgeButton" type="button" data-kb-only="bases">清空当前工作区全部材料</button>
                             <button class="button primary small" id="ekNewButton" type="button" data-kb-only="enterprise" hidden>＋ 新建档案</button>
                             <button class="button secondary small" id="ekReloadButton" type="button" data-kb-only="enterprise" hidden>刷新</button>
                         </div>
@@ -98,6 +99,20 @@
                             <nav class="panel-actions" id="kbDocPagination" aria-label="文档分页"></nav>
                         </div>
                     </div>
+                    <dialog id="kbWorkspacePurgeDialog" class="geo-ui-dialog" aria-labelledby="kbWorkspacePurgeTitle">
+                        <form id="kbWorkspacePurgeForm">
+                            <h2 id="kbWorkspacePurgeTitle">清空当前工作区全部材料</h2>
+                            <p id="kbWorkspacePurgeWarning">仅影响当前工作区全部项目的知识材料，不删项目/文章/模型 Key，且不可撤销；模型用量账与各项目知识库空壳均保留。</p>
+                            <p id="kbWorkspacePurgeSummary" role="status" aria-live="polite">正在读取当前工作区材料统计…</p>
+                            <label for="kbWorkspacePurgeConfirmInput" id="kbWorkspacePurgeConfirmLabel">确认文本</label>
+                            <input id="kbWorkspacePurgeConfirmInput" name="confirm_text" type="text" maxlength="200" autocomplete="off" spellcheck="false">
+                            <p class="form-message" id="kbWorkspacePurgeMessage" role="status" aria-live="polite"></p>
+                            <div class="geo-ui-dialog-actions">
+                                <button type="button" class="button secondary small" id="kbWorkspacePurgeCancel">取消</button>
+                                <button type="submit" class="button danger small" id="kbWorkspacePurgeSubmit" data-dialog-accept disabled>确认清空</button>
+                            </div>
+                        </form>
+                    </dialog>
                     </div>
 
                     <!-- 企业知识档案 segment (B 段) -->
