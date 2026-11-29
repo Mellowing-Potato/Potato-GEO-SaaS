@@ -9,6 +9,7 @@ use App\Services\Api\IdempotencyService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /** A durable, account-bound key for one visibility batch before the paid POST. */
 class VisibilityRunClaimController extends Controller
@@ -18,13 +19,46 @@ class VisibilityRunClaimController extends Controller
     public function claim(Request $request): JsonResponse
     {
         abort_unless(config('geo.visibility_panel_enabled'), 404);
-        $validated = $request->validate([
-            'payload' => ['required', 'array'],
-            'payload.project_id' => ['required', 'integer', 'min:1'],
-            'payload.questions' => ['required', 'array', 'min:1', 'max:'.max(1, (int) config('geo.visibility.max_questions', 10))],
-            'payload.questions.*' => ['required', 'string', 'max:500'],
-            'request_key' => ['nullable', 'string', 'regex:/^[A-Za-z0-9_.:-]{1,160}$/'],
-        ]);
+        $rawPayload = $request->input('payload');
+        if (! is_array($rawPayload)) {
+            throw ValidationException::withMessages(['payload' => 'The payload field must be an array.']);
+        }
+
+        $isCohortMode = array_key_exists('question_set_version_id', $rawPayload)
+            || array_key_exists('question_set_id', $rawPayload);
+        if ($isCohortMode && array_key_exists('questions', $rawPayload)) {
+            throw ValidationException::withMessages([
+                'payload.questions' => '单次发起只能选择固定问集采样或自由提问其中一种方式。',
+            ]);
+        }
+
+        if ($isCohortMode) {
+            $allowedKeys = ['project_id', 'question_set_id', 'question_set_version_id', 'sample_count', 'budget_confirmed', 'budget_max_runs'];
+            $unexpected = array_diff(array_keys($rawPayload), $allowedKeys);
+            if ($unexpected !== []) {
+                throw ValidationException::withMessages(['payload' => '请求包含未授权的参数字段。']);
+            }
+            $maxCohortQuestions = max(1, min(20, (int) config('geo.visibility.max_cohort_questions', 20)));
+            $maxSamples = max(1, min(5, (int) config('geo.visibility.max_sample_count', 3)));
+            $validated = $request->validate([
+                'payload' => ['required', 'array'],
+                'payload.project_id' => ['required', 'integer', 'min:1'],
+                'payload.question_set_id' => ['nullable', 'integer', 'min:1'],
+                'payload.question_set_version_id' => ['required_without:payload.question_set_id', 'nullable', 'integer', 'min:1'],
+                'payload.sample_count' => ['nullable', 'integer', 'min:1', 'max:'.$maxSamples],
+                'payload.budget_confirmed' => ['required', 'accepted'],
+                'payload.budget_max_runs' => ['required', 'integer', 'min:1', 'max:'.($maxCohortQuestions * $maxSamples)],
+                'request_key' => ['nullable', 'string', 'regex:/^[A-Za-z0-9_.:-]{1,160}$/'],
+            ]);
+        } else {
+            $validated = $request->validate([
+                'payload' => ['required', 'array'],
+                'payload.project_id' => ['required', 'integer', 'min:1'],
+                'payload.questions' => ['required', 'array', 'min:1', 'max:'.max(1, (int) config('geo.visibility.max_questions', 10))],
+                'payload.questions.*' => ['required', 'string', 'max:500'],
+                'request_key' => ['nullable', 'string', 'regex:/^[A-Za-z0-9_.:-]{1,160}$/'],
+            ]);
+        }
         $tenantId = IdempotencyService::currentTenantId();
         $userId = (int) $request->user()->id;
         $hash = IdempotencyService::requestHash($validated['payload']);

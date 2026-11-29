@@ -83,6 +83,72 @@ final class AiVisibilityConfigurationResolver
         return max(1, (int) config('geo.visibility.max_questions', 10));
     }
 
+    public function maxCohortQuestions(): int
+    {
+        return max(1, min(20, (int) config('geo.visibility.max_cohort_questions', 20)));
+    }
+
+    public function maxSampleCount(): int
+    {
+        return max(1, min(5, (int) config('geo.visibility.max_sample_count', 3)));
+    }
+
+    /**
+     * 基于冻结的非敏感连接标识与语言生成稳定配置版本号。
+     * 不包含明文密钥或凭据指纹，模型/接入端点/供应商/语言任一变更均会切分新口径。
+     */
+    public function configVersion(array $snapshot, string $locale = 'zh-CN'): string
+    {
+        $normalizedLocale = trim($locale) !== '' ? trim($locale) : 'zh-CN';
+        $canonical = [
+            'provider' => (string) ($snapshot['provider'] ?? ''),
+            'model' => (string) ($snapshot['model'] ?? ''),
+            'endpoint_fingerprint' => (string) ($snapshot['endpoint_fingerprint'] ?? ''),
+            'deployment_revision' => $snapshot['deployment_revision'] ?? null,
+            'locale' => $normalizedLocale,
+        ];
+
+        return 'cfg_'.substr(hash('sha256', json_encode($canonical, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)), 0, 16);
+    }
+
+    /**
+     * 返回前端预算确认所需的当前配置摘要（不含密钥与原始接入地址）。
+     *
+     * @return array{configured: bool, provider: ?string, model: ?string, locale: string, config_version: ?string}
+     */
+    public function currentConfigPreview(string $locale = 'zh-CN'): array
+    {
+        $normalizedLocale = trim($locale) !== '' ? trim($locale) : 'zh-CN';
+        if (! $this->connection()) {
+            return [
+                'configured' => false,
+                'provider' => null,
+                'model' => null,
+                'locale' => $normalizedLocale,
+                'config_version' => null,
+            ];
+        }
+
+        $snapshot = $this->snapshot();
+        if (isset($snapshot['error'])) {
+            return [
+                'configured' => false,
+                'provider' => null,
+                'model' => null,
+                'locale' => $normalizedLocale,
+                'config_version' => null,
+            ];
+        }
+
+        return [
+            'configured' => true,
+            'provider' => (string) ($snapshot['provider'] ?? $this->providerName()),
+            'model' => (string) ($snapshot['model'] ?? ''),
+            'locale' => $normalizedLocale,
+            'config_version' => $this->configVersion($snapshot, $normalizedLocale),
+        ];
+    }
+
     /** @return list<string> */
     public function allowedHosts(): array
     {

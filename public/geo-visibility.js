@@ -19,9 +19,13 @@
   var CFG = window.GEO_VISIBILITY_CONFIG || {
     accountLoginUrl: '/login',
     accountUrl: '/#personal-settings',
-    maxQuestions: 10
+    maxQuestions: 10,
+    maxCohortQuestions: 20,
+    maxSampleCount: 3
   };
   var MAX_QUESTIONS = Math.max(1, Number(CFG.maxQuestions) || 10);
+  var MAX_COHORT_QUESTIONS = Math.max(1, Math.min(20, Number(CFG.maxCohortQuestions) || 20));
+  var MAX_SAMPLE_COUNT = Math.max(1, Math.min(5, Number(CFG.maxSampleCount) || 3));
 
   function token() { return sessionStorage.getItem('geo_visibility_token') || ''; }
   function pickToken(p) { return (p && (p.accessToken || p.access_token || p.token)) || ''; }
@@ -216,6 +220,12 @@
       idempotencyKey: idempotencyKey || null
     });
   }
+  function apiPatch(path, body) {
+    return apiReq(path, {
+      method: 'PATCH',
+      body: JSON.stringify(body || {})
+    });
+  }
 
   function newIdempotencyKey(prefix) {
     if (window.crypto && typeof window.crypto.randomUUID === 'function') {
@@ -358,22 +368,32 @@
   }
   function renderProjectChoices(selectedId) {
     var select = $('#projectId'), submit = $('#submitBtn');
+    var cohortProj = $('#cohortProjectId'), summaryProj = $('#summaryProjectId');
     if (!select) return;
     if (!projectState.list.length) {
-      select.innerHTML = '<option value="">暂无可用项目</option>';
+      var emptyHtml = '<option value="">暂无可用项目</option>';
+      select.innerHTML = emptyHtml;
       select.disabled = true;
+      if (cohortProj) { cohortProj.innerHTML = emptyHtml; cohortProj.disabled = true; }
+      if (summaryProj) { summaryProj.innerHTML = emptyHtml; summaryProj.disabled = true; }
       if (submit) submit.disabled = true;
+      syncCohortProjectContext(null);
       return;
     }
-    select.innerHTML = projectState.list.map(function (project) {
+    var optionsHtml = projectState.list.map(function (project) {
       return '<option value="' + esc(project.id) + '">' + esc(projectLabel(project)) + '</option>';
     }).join('');
-    select.value = String(selectedId || projectState.list[0].id);
+    var chosen = String(selectedId || projectState.list[0].id);
+    select.innerHTML = optionsHtml;
+    select.value = chosen;
     select.disabled = false;
+    if (cohortProj) { cohortProj.innerHTML = optionsHtml; cohortProj.value = chosen; cohortProj.disabled = false; }
+    if (summaryProj) { summaryProj.innerHTML = optionsHtml; summaryProj.value = chosen; summaryProj.disabled = false; }
     if (submit) submit.disabled = !monitoringConfigured;
     rememberProjectId(select.value);
     syncProjectQuery(select.value);
     loadQuestionSuggestions(select.value);
+    syncCohortProjectContext(select.value);
   }
 
   function questionLines(value) {
@@ -421,6 +441,7 @@
       submit.disabled = !monitoringConfigured || visibilitySubmitInFlight || tooMany || tooLong;
     }
     renderQuestionSuggestions();
+    syncCohortSubmitState();
   }
   function addSuggestedQuestion(index) {
     var input = $('#questions'), item = projectState.suggestions[index];
@@ -522,6 +543,30 @@
     var m = Math.floor(sec / 60), s = sec % 60;
     return m + '分' + (s > 0 ? s + '秒' : '');
   }
+  function fmtIntentTier(tier) {
+    return ({ research: '研究认知', comparison: '方案对比', purchase: '购买决策' })[tier] || esc(tier || '');
+  }
+  function fmtBrandHint(isBranded, brandType) {
+    if (brandType === 'branded' || isBranded === true) return '含品牌词';
+    if (brandType === 'unbranded' || isBranded === false) return '非品牌词';
+    return '';
+  }
+  function fmtCohortRunMeta(r) {
+    if (!r || r.question_set_version_id == null) return '';
+    var parts = ['固定问集版本 #' + esc(r.question_set_version_id)];
+    if (r.sample_no != null) {
+      parts.push('第 ' + esc(r.sample_no) + '/' + esc(r.planned_samples || 1) + ' 次采样');
+    }
+    var bh = fmtBrandHint(r.is_branded, r.brand_type);
+    if (bh) parts.push(bh);
+    if (r.intent_tier) parts.push(fmtIntentTier(r.intent_tier));
+    if (r.config_version) parts.push(esc(r.config_version));
+    return '<div class="gv-meta-line">' + parts.join(' · ') + '</div>';
+  }
+  function fmtPct(rate) {
+    if (rate == null || !Number.isFinite(Number(rate))) return '—';
+    return (Number(rate) * 100).toFixed(1) + '%';
+  }
   function statusPill(st) {
     return ({
       pending: '<span class="pill neutral">排队中</span>',
@@ -606,7 +651,7 @@
     body.innerHTML = list.map(function (r) {
       return '<tr class="run-row" data-run="' + esc(r.id) + '">' +
         '<td class="tnum">' + esc(r.id) + '</td>' +
-        '<td><button type="button" class="run-question">' + esc(r.question || ('查看运行 #' + r.id)) + '</button></td>' +
+        '<td><button type="button" class="run-question">' + esc(r.question || ('查看运行 #' + r.id)) + '</button>' + fmtCohortRunMeta(r) + '</td>' +
         '<td>' + statusPill(r.status) + '</td>' +
         '<td class="tnum">' + fmtSearchCount(r.search_call_count, r.search_count_estimated) + '</td>' +
         '<td class="tnum amt">' + fmtInt(r.total_tokens) + '</td>' +
@@ -727,6 +772,7 @@
       '<div class="detail-head">' +
         '<div><strong>运行 #' + esc(r.id) + '</strong> · ' + statusLine + '</div>' +
         '<div class="muted">问题：' + esc(r.question || '') + ' · 项目：' + esc(projectName(r.project_id) || ('#' + (r.project_id || ''))) + '</div>' +
+        fmtCohortRunMeta(r) +
       '</div>' +
       progressHtml +
       answerHtml +
@@ -992,6 +1038,7 @@
       rememberProjectId(projectSelect.value);
       syncProjectQuery(projectSelect.value);
       loadQuestionSuggestions(projectSelect.value);
+      syncCohortProjectContext(projectSelect.value);
       if (msg) {
         msg.className = 'form-msg';
         msg.textContent = hadQuestions ? '已切换项目，已清空上一项目的问题，请重新选择或填写。' : '';
@@ -1022,6 +1069,926 @@
         setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
       })
       .catch(function () { /* 鉴权失败已由守卫态处理，此处静默 */ });
+  }
+
+  /* ---------------- GEO-07：固定问集、可比采样预算与分母概览 ---------------- */
+  var cohortState = {
+    projectId: null,
+    sets: [],
+    versionCache: {},
+    configPreview: null,
+    editingSetId: null,
+    draftItems: [],
+    setsRequestSeq: 0,
+    detailRequestSeq: 0,
+    summaryRequestSeq: 0,
+    saveInFlight: false,
+    summaryData: null
+  };
+
+  function currentProjectId() {
+    var proj = $('#projectId') || $('#cohortProjectId') || $('#summaryProjectId');
+    var val = Number(proj ? proj.value : 0);
+    return Number.isInteger(val) && val > 0 ? val : null;
+  }
+
+  function defaultDraftItem(partial) {
+    partial = partial || {};
+    return {
+      item_key: partial.item_key ? String(partial.item_key) : '',
+      question: partial.question ? String(partial.question) : '',
+      brand_type: partial.brand_type === 'branded' || partial.is_branded === true ? 'branded' : 'unbranded',
+      intent_tier: ['research', 'comparison', 'purchase'].indexOf(partial.intent_tier) !== -1 ? partial.intent_tier : 'research',
+      priority: ['P0', 'P1', 'P2'].indexOf(partial.priority) !== -1 ? partial.priority : 'P1',
+      source_cluster: partial.source_cluster || partial.cluster || null
+    };
+  }
+
+  function syncMirroredProjectSelects(projectId) {
+    var str = projectId ? String(projectId) : '';
+    ['#projectId', '#cohortProjectId', '#summaryProjectId'].forEach(function (sel) {
+      var el = $(sel);
+      if (el && el.value !== str) el.value = str;
+    });
+  }
+
+  function switchProjectFromMirror(nextProjectId) {
+    if (visibilitySubmitInFlight || !nextProjectId) return;
+    var projectSelect = $('#projectId');
+    if (projectSelect) {
+      projectSelect.value = String(nextProjectId);
+      stopSubmittedBatchTracking(true);
+      var questions = $('#questions'), msg = $('#formMsg');
+      var hadQuestions = questions && questions.value.trim() !== '';
+      if (questions) questions.value = '';
+      updateQuestionCount();
+      rememberProjectId(projectSelect.value);
+      syncProjectQuery(projectSelect.value);
+      loadQuestionSuggestions(projectSelect.value);
+      syncCohortProjectContext(projectSelect.value);
+      if (msg) {
+        msg.className = 'form-msg';
+        msg.textContent = hadQuestions ? '已切换项目，已清空上一项目的问题，请重新选择或填写。' : '';
+      }
+      return;
+    }
+    syncCohortProjectContext(nextProjectId);
+  }
+
+  function syncCohortProjectContext(projectId) {
+    cohortState.setsRequestSeq += 1;
+    cohortState.detailRequestSeq += 1;
+    cohortState.summaryRequestSeq += 1;
+    cohortState.projectId = projectId ? Number(projectId) : null;
+    cohortState.sets = [];
+    cohortState.versionCache = {};
+    cohortState.editingSetId = null;
+    cohortState.draftItems = [defaultDraftItem()];
+    cohortState.summaryData = null;
+
+    syncMirroredProjectSelects(cohortState.projectId);
+
+    var budgetCheck = $('#cohortBudgetConfirmed');
+    if (budgetCheck) budgetCheck.checked = false;
+    var qsCheck = $('#questionSetConfirmed');
+    if (qsCheck) qsCheck.checked = false;
+    var qsName = $('#questionSetName');
+    if (qsName) qsName.value = '';
+    var qsLocale = $('#questionSetLocale');
+    if (qsLocale) qsLocale.value = 'zh-CN';
+    var qsMsg = $('#questionSetMsg');
+    if (qsMsg) { qsMsg.textContent = ''; qsMsg.className = 'form-msg'; }
+
+    renderCohortSelectors();
+    renderQuestionSetEditor();
+
+    if (!cohortState.projectId) {
+      var emptySummary = $('#cohortsSummaryHost');
+      if (emptySummary) emptyState(emptySummary, '暂无可用项目', '请先创建项目后再使用固定问集监测。');
+      return;
+    }
+
+    if ($('#cohortRunPanel') || $('#questionSetPanel')) {
+      loadQuestionSets(cohortState.projectId);
+    }
+    if ($('#cohortsSummaryHost')) {
+      loadCohortsSummary(cohortState.projectId);
+    }
+  }
+
+  function findSetById(setId) {
+    return cohortState.sets.find(function (s) { return Number(s.id) === Number(setId); }) || null;
+  }
+
+  function findVersionMeta(setObj, versionId) {
+    if (!setObj) return null;
+    var versions = Array.isArray(setObj.versions) ? setObj.versions : [];
+    var found = versions.find(function (v) { return Number(v.id) === Number(versionId); });
+    if (found) return found;
+    if (setObj.current_version && Number(setObj.current_version.id) === Number(versionId)) {
+      return setObj.current_version;
+    }
+    return null;
+  }
+
+  function loadQuestionSets(projectId, preferredSetId) {
+    var reqSeq = ++cohortState.setsRequestSeq;
+    return apiGet('/api/v1/visibility/question-sets?project_id=' + encodeURIComponent(projectId)).then(function (payload) {
+      if (reqSeq !== cohortState.setsRequestSeq || Number(currentProjectId()) !== Number(projectId)) return;
+      cohortState.sets = Array.isArray(payload && payload.data) ? payload.data : [];
+      cohortState.configPreview = (payload && payload.current_config_preview) || null;
+      cohortState.sets.forEach(function (setItem) {
+        if (setItem && setItem.current_version && setItem.current_version.id) {
+          cohortState.versionCache[setItem.current_version.id] = setItem.current_version;
+        }
+      });
+      renderCohortSelectors(preferredSetId);
+      renderEditorSetChoices(cohortState.editingSetId);
+    }).catch(function (err) {
+      if (err && err.identityChanged) return;
+      if (reqSeq !== cohortState.setsRequestSeq || Number(currentProjectId()) !== Number(projectId)) return;
+      var preview = $('#cohortBudgetPreview');
+      if (preview) preview.textContent = '固定问集读取失败：' + esc(err && err.message || '请稍后重试');
+    });
+  }
+
+  function loadQuestionSetDetail(setId, projectId, onLoaded) {
+    var reqSeq = ++cohortState.detailRequestSeq;
+    return apiGet('/api/v1/visibility/question-sets/' + encodeURIComponent(setId) + '?project_id=' + encodeURIComponent(projectId)).then(function (payload) {
+      if (reqSeq !== cohortState.detailRequestSeq || Number(currentProjectId()) !== Number(projectId)) return;
+      var detail = payload && payload.data;
+      if (!detail) return;
+      if (payload.current_config_preview) cohortState.configPreview = payload.current_config_preview;
+      (detail.versions || []).forEach(function (ver) {
+        if (ver && ver.id) cohortState.versionCache[ver.id] = ver;
+      });
+      if (detail.current_version && detail.current_version.id) {
+        cohortState.versionCache[detail.current_version.id] = detail.current_version;
+      }
+      var idx = cohortState.sets.findIndex(function (s) { return Number(s.id) === Number(detail.id); });
+      if (idx !== -1) cohortState.sets[idx] = detail;
+      if (typeof onLoaded === 'function') onLoaded(detail);
+    }).catch(function (err) {
+      if (err && err.identityChanged) return;
+      if (reqSeq !== cohortState.detailRequestSeq || Number(currentProjectId()) !== Number(projectId)) return;
+      var qsMsg = $('#questionSetMsg');
+      if (qsMsg) { qsMsg.textContent = '问集详情读取失败：' + (err && err.message || '请求失败'); qsMsg.className = 'form-msg err'; }
+    });
+  }
+
+  function renderCohortSelectors(preferredSetId) {
+    var setSelect = $('#cohortSetSelect'), verSelect = $('#cohortVersionSelect'), budgetCheck = $('#cohortBudgetConfirmed');
+    if (!setSelect || !verSelect) return;
+    if (!cohortState.sets.length) {
+      setSelect.innerHTML = '<option value="">当前项目暂无固定问集</option>';
+      setSelect.disabled = true;
+      verSelect.innerHTML = '<option value="">请先创建固定问集</option>';
+      verSelect.disabled = true;
+      if (budgetCheck) { budgetCheck.checked = false; budgetCheck.disabled = true; }
+      updateCohortBudgetPreview();
+      return;
+    }
+    var targetSetId = preferredSetId && findSetById(preferredSetId)
+      ? Number(preferredSetId)
+      : (findSetById(setSelect.value) ? Number(setSelect.value) : Number(cohortState.sets[0].id));
+    setSelect.innerHTML = cohortState.sets.map(function (s) {
+      return '<option value="' + esc(s.id) + '">' + esc(s.name) + '（最新 v' + esc(s.latest_version_number) + '）</option>';
+    }).join('');
+    setSelect.value = String(targetSetId);
+    setSelect.disabled = visibilitySubmitInFlight;
+    renderCohortVersionChoices(targetSetId);
+  }
+
+  function renderCohortVersionChoices(setId, preferredVersionId) {
+    var verSelect = $('#cohortVersionSelect'), budgetCheck = $('#cohortBudgetConfirmed');
+    if (!verSelect) return;
+    var setObj = findSetById(setId);
+    var versions = setObj && Array.isArray(setObj.versions) && setObj.versions.length
+      ? setObj.versions
+      : (setObj && setObj.current_version ? [setObj.current_version] : []);
+    if (!versions.length) {
+      verSelect.innerHTML = '<option value="">无可用版本</option>';
+      verSelect.disabled = true;
+      if (budgetCheck) { budgetCheck.checked = false; budgetCheck.disabled = true; }
+      updateCohortBudgetPreview();
+      return;
+    }
+    var chosenVerId = preferredVersionId || (setObj && setObj.current_version_id) || versions[0].id;
+    verSelect.innerHTML = versions.map(function (v) {
+      var latestTag = setObj && Number(v.id) === Number(setObj.current_version_id) ? ' · 当前最新' : ' · 历史冻结';
+      return '<option value="' + esc(v.id) + '">v' + esc(v.version_number) + '（' + esc(v.question_count) + ' 题 · 品牌 ' + esc(v.branded_count) + ' / 非品牌 ' + esc(v.unbranded_count) + ' · ' + esc(v.locale || 'zh-CN') + latestTag + '）</option>';
+    }).join('');
+    verSelect.value = String(chosenVerId);
+    verSelect.disabled = visibilitySubmitInFlight;
+    if (budgetCheck) budgetCheck.disabled = visibilitySubmitInFlight || !monitoringConfigured;
+    updateCohortBudgetPreview();
+  }
+
+  function selectedCohortBudget() {
+    var setSelect = $('#cohortSetSelect'), verSelect = $('#cohortVersionSelect'), sampleSelect = $('#cohortSampleCount');
+    var setObj = setSelect ? findSetById(setSelect.value) : null;
+    var verMeta = setObj && verSelect ? findVersionMeta(setObj, verSelect.value) : null;
+    var sampleCount = Math.max(1, Math.min(MAX_SAMPLE_COUNT, Number(sampleSelect ? sampleSelect.value : 1) || 1));
+    if (!setObj || !verMeta) return null;
+    var qCount = Number(verMeta.question_count) || 0;
+    var brandedCount = Number(verMeta.branded_count) || 0;
+    var unbrandedCount = Number(verMeta.unbranded_count) || Math.max(0, qCount - brandedCount);
+    return {
+      questionSetId: Number(setObj.id),
+      questionSetName: String(setObj.name || ''),
+      versionId: Number(verMeta.id),
+      versionNumber: Number(verMeta.version_number) || 1,
+      locale: String(verMeta.locale || setObj.locale || 'zh-CN'),
+      questionCount: qCount,
+      brandedCount: brandedCount,
+      unbrandedCount: unbrandedCount,
+      sampleCount: sampleCount,
+      plannedTotalRuns: qCount * sampleCount,
+      plannedBrandedRuns: brandedCount * sampleCount,
+      plannedUnbrandedRuns: unbrandedCount * sampleCount
+    };
+  }
+
+  function updateCohortBudgetPreview() {
+    var preview = $('#cohortBudgetPreview'), label = $('#cohortBudgetConfirmLabel'), budgetCheck = $('#cohortBudgetConfirmed');
+    var budget = selectedCohortBudget();
+    if (!budget) {
+      if (preview) {
+        preview.innerHTML = '当前项目还没有固定问集。请先在下方「固定问集管理」录入或导入核心问题并人工确认保存版本。';
+      }
+      if (label) label.textContent = '我已核对问集版本、配置版本与总计划样本数，确认冻结本轮调用预算';
+      if (budgetCheck) { budgetCheck.checked = false; budgetCheck.disabled = true; }
+      syncCohortSubmitState();
+      return;
+    }
+    var cfg = cohortState.configPreview || {};
+    var cfgLine = cfg.configured && cfg.config_version
+      ? ('模型 <strong>' + esc(cfg.model || '已配置') + '</strong> · 配置版本 <strong>' + esc(cfg.config_version) + '</strong>')
+      : '尚未配置豆包监测模型（需先在设置中完成配置后方可发起）';
+    if (preview) {
+      preview.innerHTML =
+        '<div><strong>本轮计划总样本数：' + esc(budget.questionCount) + ' 题 × ' + esc(budget.sampleCount) + ' 次采样 = ' + esc(budget.plannedTotalRuns) + ' 次独立联网监测</strong></div>' +
+        '<div>分组计划：含品牌词 ' + esc(budget.plannedBrandedRuns) + ' 次 · 非品牌词 ' + esc(budget.plannedUnbrandedRuns) + ' 次 · 问集版本 v' + esc(budget.versionNumber) + '（' + esc(budget.locale) + '）</div>' +
+        '<div>冻结配置：' + cfgLine + '</div>' +
+        '<div class="muted">每次采样独立入队、独立保存回执与连接快照；若网络异常导致上游结果未知，将记为「待核对」，绝不自动重发扣费。</div>';
+    }
+    if (label) {
+      label.innerHTML = '我已核对问集版本 v' + esc(budget.versionNumber) + ' 与冻结配置，确认本轮最多执行 <strong>' + esc(budget.plannedTotalRuns) + '</strong> 次独立调用';
+    }
+    if (budgetCheck) budgetCheck.disabled = visibilitySubmitInFlight || !monitoringConfigured;
+    syncCohortSubmitState();
+  }
+
+  function syncCohortSubmitState() {
+    var cohortSubmit = $('#cohortSubmitBtn'), budgetCheck = $('#cohortBudgetConfirmed');
+    var setSelect = $('#cohortSetSelect'), verSelect = $('#cohortVersionSelect'), sampleSelect = $('#cohortSampleCount');
+    var cohortProj = $('#cohortProjectId'), summaryProj = $('#summaryProjectId');
+    var budget = selectedCohortBudget();
+    if (cohortProj) cohortProj.disabled = visibilitySubmitInFlight || !projectState.list.length;
+    if (summaryProj) summaryProj.disabled = visibilitySubmitInFlight || !projectState.list.length;
+    if (setSelect) setSelect.disabled = visibilitySubmitInFlight || !cohortState.sets.length;
+    if (verSelect) verSelect.disabled = visibilitySubmitInFlight || !budget;
+    if (sampleSelect) sampleSelect.disabled = visibilitySubmitInFlight;
+    if (budgetCheck) budgetCheck.disabled = visibilitySubmitInFlight || !monitoringConfigured || !budget;
+    if (cohortSubmit) {
+      cohortSubmit.disabled = !monitoringConfigured || visibilitySubmitInFlight || !budget || !(budgetCheck && budgetCheck.checked);
+    }
+  }
+
+  /* ── 固定问集编辑器 ── */
+  function renderEditorSetChoices(selectedEditId) {
+    var select = $('#editorSetSelect');
+    if (!select) return;
+    var options = ['<option value="new">+ 新建固定问集</option>'].concat(
+      cohortState.sets.map(function (s) {
+        return '<option value="' + esc(s.id) + '">编辑：' + esc(s.name) + '（当前 v' + esc(s.latest_version_number) + '）</option>';
+      })
+    );
+    select.innerHTML = options.join('');
+    select.value = selectedEditId && findSetById(selectedEditId) ? String(selectedEditId) : 'new';
+    select.disabled = cohortState.saveInFlight || !currentProjectId();
+  }
+
+  function loadSetIntoEditor(setId) {
+    var pid = currentProjectId();
+    if (!pid) return;
+    if (!setId || setId === 'new') {
+      cohortState.editingSetId = null;
+      cohortState.draftItems = [defaultDraftItem()];
+      var nameEl = $('#questionSetName'), locEl = $('#questionSetLocale'), checkEl = $('#questionSetConfirmed');
+      if (nameEl) nameEl.value = '';
+      if (locEl) locEl.value = 'zh-CN';
+      if (checkEl) checkEl.checked = false;
+      renderEditorSetChoices(null);
+      renderQuestionSetEditor();
+      return;
+    }
+    var setObj = findSetById(setId);
+    var applySet = function (fullSet) {
+      cohortState.editingSetId = Number(fullSet.id);
+      var ver = fullSet.current_version || {};
+      var items = Array.isArray(ver.items) && ver.items.length ? ver.items : [defaultDraftItem()];
+      cohortState.draftItems = items.map(defaultDraftItem);
+      var nameEl = $('#questionSetName'), locEl = $('#questionSetLocale'), checkEl = $('#questionSetConfirmed');
+      if (nameEl) nameEl.value = String(fullSet.name || '');
+      if (locEl) locEl.value = String(ver.locale || fullSet.locale || 'zh-CN');
+      if (checkEl) checkEl.checked = false;
+      renderEditorSetChoices(fullSet.id);
+      renderQuestionSetEditor();
+    };
+    if (setObj && setObj.current_version && Array.isArray(setObj.current_version.items)) {
+      applySet(setObj);
+      loadQuestionSetDetail(setObj.id, pid);
+    } else {
+      loadQuestionSetDetail(setId, pid, applySet);
+    }
+  }
+
+  function renderQuestionSetEditor() {
+    var host = $('#questionSetItemsHost'), info = $('#editorVersionInfo'), addBtn = $('#addQuestionSetItemBtn');
+    renderEditorSetChoices(cohortState.editingSetId);
+    if (!cohortState.draftItems.length) {
+      cohortState.draftItems = [defaultDraftItem()];
+    }
+    if (info) {
+      var editingSet = cohortState.editingSetId ? findSetById(cohortState.editingSetId) : null;
+      info.textContent = editingSet
+        ? ('正在编辑「' + editingSet.name + '」（当前最新版本 v' + editingSet.latest_version_number + '）：修改任意问项或分层后保存将自动生成 v' + (Number(editingSet.latest_version_number) + 1) + '，已执行轮次绑定的旧版本保持不变。')
+        : '正在新建固定问集：人工确认保存后将生成不可变版本 v1。';
+    }
+    if (host) {
+      host.innerHTML = cohortState.draftItems.map(function (item, idx) {
+        var keyHint = item.item_key ? (' · 标识 ' + esc(item.item_key)) : '';
+        return '<div class="gv-item-row" data-draft-index="' + idx + '">' +
+          '<div class="gv-cohort-head">' +
+            '<span class="gv-item-index">第 ' + (idx + 1) + ' 题' + keyHint + '</span>' +
+            (cohortState.draftItems.length > 1
+              ? '<button type="button" class="btn ghost" data-remove-draft="' + idx + '"' + (cohortState.saveInFlight ? ' disabled' : '') + '>移除</button>'
+              : '') +
+          '</div>' +
+          '<input type="text" data-draft-field="question" data-draft-index="' + idx + '" maxlength="500" placeholder="填写监测问题（≤500 字）" value="' + esc(item.question) + '"' + (cohortState.saveInFlight ? ' disabled' : '') + '>' +
+          '<div class="gv-item-controls">' +
+            '<select data-draft-field="brand_type" data-draft-index="' + idx + '" aria-label="是否含品牌词"' + (cohortState.saveInFlight ? ' disabled' : '') + '>' +
+              '<option value="unbranded"' + (item.brand_type === 'unbranded' ? ' selected' : '') + '>非品牌词（unbranded）</option>' +
+              '<option value="branded"' + (item.brand_type === 'branded' ? ' selected' : '') + '>含品牌词（branded）</option>' +
+            '</select>' +
+            '<select data-draft-field="intent_tier" data-draft-index="' + idx + '" aria-label="意图分层"' + (cohortState.saveInFlight ? ' disabled' : '') + '>' +
+              '<option value="research"' + (item.intent_tier === 'research' ? ' selected' : '') + '>研究认知（research）</option>' +
+              '<option value="comparison"' + (item.intent_tier === 'comparison' ? ' selected' : '') + '>方案对比（comparison）</option>' +
+              '<option value="purchase"' + (item.intent_tier === 'purchase' ? ' selected' : '') + '>购买决策（purchase）</option>' +
+            '</select>' +
+            '<select data-draft-field="priority" data-draft-index="' + idx + '" aria-label="优先级"' + (cohortState.saveInFlight ? ' disabled' : '') + '>' +
+              '<option value="P0"' + (item.priority === 'P0' ? ' selected' : '') + '>优先级 P0</option>' +
+              '<option value="P1"' + (item.priority === 'P1' ? ' selected' : '') + '>优先级 P1</option>' +
+              '<option value="P2"' + (item.priority === 'P2' ? ' selected' : '') + '>优先级 P2</option>' +
+            '</select>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+    if (addBtn) addBtn.disabled = cohortState.saveInFlight || cohortState.draftItems.length >= MAX_COHORT_QUESTIONS;
+    updateQuestionSetValidation();
+  }
+
+  function validateQuestionSetDraft() {
+    var nameEl = $('#questionSetName');
+    var name = String(nameEl ? nameEl.value : '').trim();
+    var items = cohortState.draftItems || [];
+    var seen = {};
+    var duplicate = false;
+    var emptyCount = 0;
+    var tooLong = false;
+    var branded = 0, unbranded = 0;
+    var tiers = { research: 0, comparison: 0, purchase: 0 };
+
+    items.forEach(function (item) {
+      var q = String(item.question || '').trim();
+      if (!q) emptyCount += 1;
+      else if (q.length > 500) tooLong = true;
+      else if (seen[q]) duplicate = true;
+      else seen[q] = true;
+
+      if (item.brand_type === 'branded') branded += 1;
+      else unbranded += 1;
+      tiers[item.intent_tier] = (tiers[item.intent_tier] || 0) + 1;
+    });
+
+    var overLimit = items.length > MAX_COHORT_QUESTIONS;
+    var valid = Boolean(currentProjectId()) && name.length > 0 && items.length >= 1 && !overLimit && emptyCount === 0 && !tooLong && !duplicate;
+
+    return {
+      valid: valid,
+      name: name,
+      total: items.length,
+      branded: branded,
+      unbranded: unbranded,
+      tiers: tiers,
+      overLimit: overLimit,
+      emptyCount: emptyCount,
+      tooLong: tooLong,
+      duplicate: duplicate
+    };
+  }
+
+  function updateQuestionSetValidation() {
+    var help = $('#questionSetCountHelp'), saveBtn = $('#saveQuestionSetBtn'), checkEl = $('#questionSetConfirmed');
+    var v = validateQuestionSetDraft();
+    if (help) {
+      if (v.overLimit) {
+        help.textContent = '当前 ' + v.total + ' 题，超过最多 ' + MAX_COHORT_QUESTIONS + ' 题上限，请精简后再保存。';
+        help.className = 'fld-help cost-help err';
+      } else if (v.duplicate) {
+        help.textContent = '固定问集中存在重复问题文本，请去重后再保存。';
+        help.className = 'fld-help cost-help err';
+      } else if (v.tooLong) {
+        help.textContent = '存在超过 500 字的问题，请缩短后再保存。';
+        help.className = 'fld-help cost-help err';
+      } else {
+        help.textContent = '已配置 ' + v.total + ' / ' + MAX_COHORT_QUESTIONS + ' 题（含品牌词 ' + v.branded + ' · 非品牌词 ' + v.unbranded + ' · 研究 ' + v.tiers.research + ' / 对比 ' + v.tiers.comparison + ' / 购买 ' + v.tiers.purchase + '）。';
+        help.className = 'fld-help cost-help';
+      }
+    }
+    if (saveBtn) {
+      saveBtn.disabled = cohortState.saveInFlight || !v.valid || !(checkEl && checkEl.checked);
+    }
+  }
+
+  function importSuggestionsIntoQuestionSet() {
+    if (cohortState.saveInFlight) return;
+    var qsMsg = $('#questionSetMsg'), checkEl = $('#questionSetConfirmed');
+    var suggestions = projectState.suggestions || [];
+    if (!suggestions.length) {
+      if (qsMsg) {
+        qsMsg.textContent = '当前项目暂无可导入的候选问题，请直接手动添加。';
+        qsMsg.className = 'form-msg warn';
+      }
+      return;
+    }
+    var existing = cohortState.draftItems.filter(function (it) { return String(it.question || '').trim() !== ''; });
+    var seen = {};
+    existing.forEach(function (it) { seen[String(it.question).trim()] = true; });
+    suggestions.forEach(function (sug) {
+      if (existing.length >= MAX_COHORT_QUESTIONS) return;
+      var q = String(sug && sug.question || '').trim();
+      if (!q || seen[q]) return;
+      seen[q] = true;
+      existing.push(defaultDraftItem({
+        question: q,
+        brand_type: sug.suggested_brand_type || (sug.suggested_is_branded ? 'branded' : 'unbranded'),
+        intent_tier: sug.suggested_intent_tier || 'research',
+        priority: sug.priority || 'P1',
+        source_cluster: sug.cluster || null
+      }));
+    });
+    cohortState.draftItems = existing.length ? existing : [defaultDraftItem()];
+    var nameEl = $('#questionSetName');
+    if (nameEl && !nameEl.value.trim()) {
+      nameEl.value = (projectName(currentProjectId()) || '当前项目') + ' 核心监测问集';
+    }
+    if (checkEl) checkEl.checked = false;
+    renderQuestionSetEditor();
+    if (qsMsg) {
+      qsMsg.textContent = '已导入 ' + cohortState.draftItems.length + ' 条候选问题草稿（尚未落库）。请逐条核对品牌词标记与意图分层，勾选确认后保存。';
+      qsMsg.className = 'form-msg';
+    }
+  }
+
+  /* ── 同口径分母概览与导出 ── */
+  function loadCohortsSummary(projectId, options) {
+    options = options || {};
+    var host = $('#cohortsSummaryHost');
+    if (!host || !projectId) return;
+    var reqSeq = ++cohortState.summaryRequestSeq;
+    if (!options.background) loading(host);
+    return apiGet('/api/v1/visibility/cohorts-summary?project_id=' + encodeURIComponent(projectId)).then(function (payload) {
+      if (reqSeq !== cohortState.summaryRequestSeq || Number(currentProjectId()) !== Number(projectId)) return;
+      if (payload && payload.current_config_preview) {
+        cohortState.configPreview = payload.current_config_preview;
+        updateCohortBudgetPreview();
+      }
+      cohortState.summaryData = payload && payload.data || null;
+      renderCohortsSummary(cohortState.summaryData);
+    }).catch(function (err) {
+      if (err && err.identityChanged) return;
+      if (reqSeq !== cohortState.summaryRequestSeq || Number(currentProjectId()) !== Number(projectId)) return;
+      if (!options.background) {
+        errorState(host, function () { loadCohortsSummary(projectId); }, '同口径概览加载失败：' + (err && err.message || '请求失败'));
+      }
+    });
+  }
+
+  function renderStrataRow(label, m, brandEvaluated) {
+    m = m || {};
+    var mentionText = !brandEvaluated
+      ? '<span class="muted">未配置品牌词</span>'
+      : (Number(m.qualified_completed_count) > 0
+        ? (fmtInt(m.brand_mentioned_count) + ' / ' + fmtInt(m.qualified_completed_count) + '（<strong>' + fmtPct(m.brand_mention_rate) + '</strong>）')
+        : '<span class="muted">无合格样本</span>');
+    return '<tr>' +
+      '<td>' + esc(label) + '</td>' +
+      '<td class="tnum">' + fmtInt(m.planned_count || 0) + '</td>' +
+      '<td class="tnum">' + fmtInt(m.qualified_completed_count || 0) + '</td>' +
+      '<td class="tnum">' + fmtInt(m.failed_count || 0) + '</td>' +
+      '<td class="tnum">' + fmtInt(m.unknown_count || 0) + '</td>' +
+      '<td class="tnum">' + mentionText + '</td>' +
+      '</tr>';
+  }
+
+  function renderCohortsSummary(data) {
+    var host = $('#cohortsSummaryHost');
+    if (!host) return;
+    var cohorts = data && Array.isArray(data.cohorts) ? data.cohorts : [];
+    var unversioned = Number(data && data.unversioned_runs_count) || 0;
+    var brandEvaluated = Boolean(data && data.brand_evaluated);
+
+    if (!cohorts.length) {
+      var extra = unversioned > 0
+        ? ('当前项目另有 ' + unversioned + ' 条自由提问运行记录保留在下方监测历史，未混入固定问集可比统计。')
+        : '在「发起监测」创建固定问集并执行采样后，这里会按相同（问集版本 + 配置版本）独立展示分母、缺失率与分层结果。';
+      emptyState(host, '当前项目暂无固定问集可比样本', extra);
+      return;
+    }
+
+    var cardsHtml = cohorts.map(function (c) {
+      var d = c.denominator || {};
+      var bh = c.by_brand_hint || {};
+      var tiers = c.by_intent_tier || {};
+      var batches = Array.isArray(c.batches) ? c.batches : [];
+      var verLabel = c.version_number != null ? ('v' + c.version_number) : ('#' + c.question_set_version_id);
+
+      var batchRows = batches.map(function (b) {
+        var bd = b.denominator || {};
+        var bUnbrand = (b.by_brand_hint && b.by_brand_hint.unbranded) || {};
+        var bBrand = (b.by_brand_hint && b.by_brand_hint.branded) || {};
+        return '<tr>' +
+          '<td>' + fmtWhen(b.created_at) + '<div class="muted">每题采样 ' + esc(b.planned_samples || 1) + ' 次</div></td>' +
+          '<td class="tnum">' + fmtInt(bd.qualified_completed_count || 0) + ' / ' + fmtInt(bd.planned_count || 0) + '（覆盖 ' + fmtPct(bd.coverage_rate) + '）</td>' +
+          '<td class="tnum">失败 ' + fmtInt(bd.failed_count || 0) + ' · 待核对 ' + fmtInt(bd.unknown_count || 0) + '（缺失 ' + fmtPct(bd.missing_rate) + '）</td>' +
+          '<td class="tnum">非品牌 ' + fmtPct(bUnbrand.brand_mention_rate) + ' · 品牌 ' + fmtPct(bBrand.brand_mention_rate) + '</td>' +
+          '<td><div class="gv-batch-actions">' +
+            '<button type="button" class="btn ghost" data-export-batch="' + esc(b.batch_id) + '" data-export-format="csv">导出分母 CSV</button>' +
+            '<button type="button" class="btn ghost" data-export-batch="' + esc(b.batch_id) + '" data-export-format="json">导出明细 JSON</button>' +
+          '</div></td>' +
+          '</tr>';
+      }).join('');
+
+      return '<div class="gv-cohort-card" data-cohort-key="' + esc(c.cohort_key) + '">' +
+        '<div class="gv-cohort-head">' +
+          '<div class="gv-cohort-title">' + esc(c.question_set_name) + ' · 问集版本 ' + esc(verLabel) + '</div>' +
+          '<div class="gv-cohort-meta">模型 ' + esc(c.model || '—') + ' · 配置版本 ' + esc(c.config_version) + ' · 语言 ' + esc(c.locale || 'zh-CN') + ' · 共 ' + esc(c.batch_count) + ' 轮同口径批次</div>' +
+        '</div>' +
+        '<div class="kpi-row">' +
+          kpi('计划样本数', fmtInt(d.planned_count || 0)) +
+          kpi('合格已完成分母', fmtInt(d.qualified_completed_count || 0) + '（' + fmtPct(d.coverage_rate) + '）') +
+          kpi('失败样本', fmtInt(d.failed_count || 0)) +
+          kpi('未知/待核对', fmtInt(d.unknown_count || 0)) +
+          kpi('缺失率（不进合格分母）', fmtPct(d.missing_rate)) +
+        '</div>' +
+        '<div class="gv-cohort-split">' +
+          '<div class="gv-subcard">' +
+            '<h3>品牌提示词分组（独立计算，不混算平均）</h3>' +
+            '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>分组</th><th>计划</th><th>合格分母</th><th>失败</th><th>待核对</th><th>品牌提及（合格分母）</th></tr></thead><tbody>' +
+              renderStrataRow('非品牌词（unbranded）', bh.unbranded, brandEvaluated) +
+              renderStrataRow('含品牌词（branded）', bh.branded, brandEvaluated) +
+            '</tbody></table></div>' +
+          '</div>' +
+          '<div class="gv-subcard">' +
+            '<h3>意图分层（研究 / 对比 / 购买）</h3>' +
+            '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>意图层</th><th>计划</th><th>合格分母</th><th>失败</th><th>待核对</th><th>品牌提及（合格分母）</th></tr></thead><tbody>' +
+              renderStrataRow('研究认知（research）', tiers.research, brandEvaluated) +
+              renderStrataRow('方案对比（comparison）', tiers.comparison, brandEvaluated) +
+              renderStrataRow('购买决策（purchase）', tiers.purchase, brandEvaluated) +
+            '</tbody></table></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="gv-subcard">' +
+          '<h3>本口径历史批次与分母明细导出</h3>' +
+          '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>批次时间</th><th>合格 / 计划</th><th>缺失拆解</th><th>提及率（非品牌 / 品牌）</th><th>导出</th></tr></thead><tbody>' +
+            batchRows +
+          '</tbody></table></div>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    var unversionedNote = unversioned > 0
+      ? '<p class="fld-help">注：当前项目另有 ' + fmtInt(unversioned) + ' 条自由提问运行记录保留在下方监测历史，因无固定问集版本而不混入上方可比口径。</p>'
+      : '';
+
+    host.innerHTML = '<div class="gv-cohort-list">' + cardsHtml + '</div>' + unversionedNote;
+  }
+
+  function downloadBatchExport(batchId, format) {
+    if (!batchId) return;
+    format = format === 'json' ? 'json' : 'csv';
+    apiReq('/api/v1/visibility/batches/' + encodeURIComponent(batchId) + '/export/' + format, { raw: true })
+      .then(function (resp) { return resp.blob(); })
+      .then(function (blob) {
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'ai-visibility-cohort-' + batchId + '.' + format;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      })
+      .catch(function (err) {
+        if (err && err.identityChanged) return;
+        var msg = $('#formMsg');
+        if (msg) { msg.textContent = '导出批次明细失败：' + (err && err.message || '请求失败'); msg.className = 'form-msg err'; }
+      });
+  }
+
+  function bindCohortPanels() {
+    var cohortProj = $('#cohortProjectId'), summaryProj = $('#summaryProjectId');
+    if (cohortProj) cohortProj.addEventListener('change', function () { switchProjectFromMirror(cohortProj.value); });
+    if (summaryProj) summaryProj.addEventListener('change', function () { switchProjectFromMirror(summaryProj.value); });
+
+    var refreshCohortsBtn = $('#refreshCohortsBtn');
+    if (refreshCohortsBtn) refreshCohortsBtn.addEventListener('click', function () {
+      var pid = currentProjectId();
+      if (pid) loadCohortsSummary(pid);
+    });
+
+    var summaryHost = $('#cohortsSummaryHost');
+    if (summaryHost) summaryHost.addEventListener('click', function (event) {
+      var btn = event.target && event.target.closest ? event.target.closest('[data-export-batch]') : null;
+      if (btn) {
+        downloadBatchExport(btn.getAttribute('data-export-batch'), btn.getAttribute('data-export-format') || 'csv');
+      }
+    });
+
+    var setSelect = $('#cohortSetSelect'), verSelect = $('#cohortVersionSelect'), sampleSelect = $('#cohortSampleCount'), budgetCheck = $('#cohortBudgetConfirmed');
+    if (setSelect) setSelect.addEventListener('change', function () {
+      if (budgetCheck) budgetCheck.checked = false;
+      renderCohortVersionChoices(setSelect.value);
+    });
+    if (verSelect) verSelect.addEventListener('change', function () {
+      if (budgetCheck) budgetCheck.checked = false;
+      updateCohortBudgetPreview();
+    });
+    if (sampleSelect) sampleSelect.addEventListener('change', function () {
+      if (budgetCheck) budgetCheck.checked = false;
+      updateCohortBudgetPreview();
+    });
+    if (budgetCheck) budgetCheck.addEventListener('change', syncCohortSubmitState);
+
+    var editorSetSelect = $('#editorSetSelect');
+    if (editorSetSelect) editorSetSelect.addEventListener('change', function () {
+      var qsMsg = $('#questionSetMsg');
+      if (qsMsg) { qsMsg.textContent = ''; qsMsg.className = 'form-msg'; }
+      loadSetIntoEditor(editorSetSelect.value);
+    });
+    var newSetBtn = $('#newQuestionSetBtn');
+    if (newSetBtn) newSetBtn.addEventListener('click', function () {
+      if (cohortState.saveInFlight) return;
+      var qsMsg = $('#questionSetMsg');
+      if (qsMsg) { qsMsg.textContent = ''; qsMsg.className = 'form-msg'; }
+      loadSetIntoEditor('new');
+    });
+    var importBtn = $('#importSuggestionsToSetBtn');
+    if (importBtn) importBtn.addEventListener('click', importSuggestionsIntoQuestionSet);
+    var addItemBtn = $('#addQuestionSetItemBtn');
+    if (addItemBtn) addItemBtn.addEventListener('click', function () {
+      if (cohortState.saveInFlight || cohortState.draftItems.length >= MAX_COHORT_QUESTIONS) return;
+      cohortState.draftItems.push(defaultDraftItem());
+      var checkEl = $('#questionSetConfirmed');
+      if (checkEl) checkEl.checked = false;
+      renderQuestionSetEditor();
+    });
+
+    var itemsHost = $('#questionSetItemsHost');
+    if (itemsHost) {
+      itemsHost.addEventListener('input', function (event) {
+        var t = event.target;
+        if (!t || t.getAttribute('data-draft-field') !== 'question') return;
+        var idx = Number(t.getAttribute('data-draft-index'));
+        if (cohortState.draftItems[idx]) {
+          cohortState.draftItems[idx].question = t.value;
+          var checkEl = $('#questionSetConfirmed');
+          if (checkEl) checkEl.checked = false;
+          updateQuestionSetValidation();
+        }
+      });
+      itemsHost.addEventListener('change', function (event) {
+        var t = event.target;
+        var field = t && t.getAttribute ? t.getAttribute('data-draft-field') : null;
+        if (!field || field === 'question') return;
+        var idx = Number(t.getAttribute('data-draft-index'));
+        if (cohortState.draftItems[idx]) {
+          cohortState.draftItems[idx][field] = t.value;
+          var checkEl = $('#questionSetConfirmed');
+          if (checkEl) checkEl.checked = false;
+          updateQuestionSetValidation();
+        }
+      });
+      itemsHost.addEventListener('click', function (event) {
+        var btn = event.target && event.target.closest ? event.target.closest('[data-remove-draft]') : null;
+        if (!btn || cohortState.saveInFlight) return;
+        var idx = Number(btn.getAttribute('data-remove-draft'));
+        if (cohortState.draftItems.length > 1 && cohortState.draftItems[idx]) {
+          cohortState.draftItems.splice(idx, 1);
+          var checkEl = $('#questionSetConfirmed');
+          if (checkEl) checkEl.checked = false;
+          renderQuestionSetEditor();
+        }
+      });
+    }
+
+    var nameInput = $('#questionSetName'), localeInput = $('#questionSetLocale'), qsConfirm = $('#questionSetConfirmed');
+    if (nameInput) nameInput.addEventListener('input', updateQuestionSetValidation);
+    if (localeInput) localeInput.addEventListener('change', function () {
+      if (qsConfirm) qsConfirm.checked = false;
+      updateQuestionSetValidation();
+    });
+    if (qsConfirm) qsConfirm.addEventListener('change', updateQuestionSetValidation);
+
+    var qsForm = $('#questionSetForm');
+    if (qsForm) qsForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var qsMsg = $('#questionSetMsg');
+      if (cohortState.saveInFlight) {
+        if (qsMsg) { qsMsg.textContent = '问集正在保存中，请勿重复提交。'; qsMsg.className = 'form-msg warn'; }
+        return;
+      }
+      var pid = currentProjectId();
+      var v = validateQuestionSetDraft();
+      if (!pid || !v.valid || !(qsConfirm && qsConfirm.checked)) {
+        if (qsMsg) { qsMsg.textContent = '请先补齐问集名称与有效题目，并勾选人工确认。'; qsMsg.className = 'form-msg err'; }
+        return;
+      }
+      var editingId = cohortState.editingSetId;
+      var payload = {
+        project_id: pid,
+        name: v.name,
+        locale: String(localeInput ? localeInput.value : 'zh-CN'),
+        confirmed: true,
+        items: cohortState.draftItems.map(function (it) {
+          var row = {
+            question: String(it.question || '').trim(),
+            brand_type: it.brand_type === 'branded' ? 'branded' : 'unbranded',
+            intent_tier: it.intent_tier,
+            priority: it.priority
+          };
+          if (it.item_key) row.item_key = it.item_key;
+          if (it.source_cluster) row.source_cluster = it.source_cluster;
+          return row;
+        })
+      };
+      cohortState.saveInFlight = true;
+      renderQuestionSetEditor();
+      if (qsMsg) { qsMsg.textContent = '正在保存固定问集版本…'; qsMsg.className = 'form-msg'; }
+
+      var req = editingId
+        ? apiPatch('/api/v1/visibility/question-sets/' + encodeURIComponent(editingId), payload)
+        : apiPost('/api/v1/visibility/question-sets', payload);
+
+      req.then(function (resp) {
+        if (Number(currentProjectId()) !== Number(pid)) return;
+        var saved = resp && resp.data;
+        if (qsConfirm) qsConfirm.checked = false;
+        if (saved && saved.id) {
+          cohortState.editingSetId = Number(saved.id);
+          if (saved.current_version && Array.isArray(saved.current_version.items)) {
+            cohortState.draftItems = saved.current_version.items.map(defaultDraftItem);
+          }
+          loadQuestionSets(pid, saved.id);
+        }
+        if (qsMsg) {
+          qsMsg.textContent = (resp && resp.message) || '固定问集版本已保存。';
+          qsMsg.className = 'form-msg ok';
+        }
+      }).catch(function (err) {
+        if (err && err.identityChanged) return;
+        if (Number(currentProjectId()) !== Number(pid)) return;
+        if (qsMsg) {
+          qsMsg.textContent = '保存问集失败：' + (err && err.message || '请求失败');
+          qsMsg.className = 'form-msg err';
+        }
+      }).then(function () {
+        cohortState.saveInFlight = false;
+        if (Number(currentProjectId()) === Number(pid)) renderQuestionSetEditor();
+      });
+    });
+
+    var cohortForm = $('#cohortRunForm');
+    if (cohortForm) cohortForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var msg = $('#formMsg');
+      if (!monitoringConfigured) {
+        if (msg) { msg.textContent = '未配置豆包监测，请先在设置中填写模型配置。'; msg.className = 'form-msg err'; }
+        return;
+      }
+      if (visibilitySubmitInFlight) {
+        if (msg) { msg.textContent = '本次提交仍在处理中，请勿重复发起。'; msg.className = 'form-msg warn'; }
+        return;
+      }
+      var pid = currentProjectId();
+      var budget = selectedCohortBudget();
+      if (!pid || !budget) {
+        if (msg) { msg.textContent = '请先选择有效的项目与固定问集版本。'; msg.className = 'form-msg err'; }
+        return;
+      }
+      if (!budgetCheck || !budgetCheck.checked) {
+        if (msg) { msg.textContent = '请先勾选确认本轮冻结的总样本调用预算。'; msg.className = 'form-msg err'; }
+        return;
+      }
+      stopSubmittedBatchTracking(true);
+      if (msg) { msg.textContent = '正在冻结预算并提交固定问集采样…'; msg.className = 'form-msg'; }
+
+      var proj = $('#projectId'), q = $('#questions');
+      var projectWasDisabled = Boolean(proj && proj.disabled);
+      var questionsWereDisabled = Boolean(q && q.disabled);
+      visibilitySubmitInFlight = true;
+      if (proj) proj.disabled = true;
+      if (q) q.disabled = true;
+      updateQuestionCount();
+
+      var payload = {
+        project_id: pid,
+        question_set_id: budget.questionSetId,
+        question_set_version_id: budget.versionId,
+        sample_count: budget.sampleCount,
+        budget_confirmed: true,
+        budget_max_runs: budget.plannedTotalRuns
+      };
+      var pendingRequest;
+      var claimReady = false;
+      try { pendingRequest = pendingIdempotencyRequest('visibility-cohort-run', payload); }
+      catch (error) {
+        visibilitySubmitInFlight = false;
+        if (proj) proj.disabled = projectWasDisabled;
+        if (q) q.disabled = questionsWereDisabled;
+        if (msg) { msg.textContent = error.message; msg.className = 'form-msg err'; }
+        updateQuestionCount();
+        return;
+      }
+
+      apiPost('/api/v1/visibility/runs/claim', { payload: payload, request_key: pendingRequest.key })
+        .then(function (claim) {
+          if (!claim || claim.ok !== true) throw new Error('监测请求认领失败，本次未发送。');
+          adoptClaimedVisibilityKey(pendingRequest, claim.request_key);
+          var latestBudget = selectedCohortBudget();
+          if (Number(currentProjectId()) !== pid || !latestBudget
+            || latestBudget.versionId !== budget.versionId || latestBudget.sampleCount !== budget.sampleCount) {
+            throw new Error('监测项目或固定问集采样配置已变化，本次未发送付费请求。');
+          }
+          claimReady = true;
+          return apiPost('/api/v1/visibility/runs', payload, pendingRequest.key);
+        })
+        .then(function (d) {
+          if (!d || !d.batch_id || !Array.isArray(d.runs) || !d.runs.length) {
+            throw new Error('服务端返回了无法确认的提交结果');
+          }
+          globalThis.GEO_SHELL?.invalidateSetup?.('visibility');
+          globalThis.GEO_SHELL?.refreshPoints?.();
+          var first = d.runs[0];
+          var sameProject = Number(currentProjectId()) === pid;
+          if (sameProject && budgetCheck) budgetCheck.checked = false;
+          if (first && sameProject) {
+            submittedRunId = Number(first.id);
+            startSubmittedBatchTracking(d, pid);
+            openDetail(submittedRunId);
+            window.location.hash = '#sec-detail';
+          }
+          loadList({ background: true });
+          if (sameProject) loadCohortsSummary(pid, { background: true });
+          return apiPost('/api/v1/visibility/runs/seen', { request_key: pendingRequest.key })
+            .then(function (seen) {
+              if (!seen || seen.ok !== true) throw new Error('送达确认失败');
+              clearPendingIdempotencyRequest(pendingRequest);
+            })
+            .catch(function () {
+              if (msg && Number(currentProjectId()) === pid) {
+                msg.textContent = '固定问集采样已提交，送达确认暂未保存；再次提交相同采样配置会恢复原批次。';
+                msg.className = 'form-msg warn';
+              }
+            });
+        })
+        .catch(function (err) {
+          var retainKey = !claimReady || retainPendingIdempotencyRequest(err);
+          if (!retainKey) clearPendingIdempotencyRequest(pendingRequest);
+          if (msg && Number(currentProjectId()) === pid) {
+            if (retainKey) {
+              msg.textContent = '提交状态暂时无法确认。系统已保留本次请求编号；请保持当前问集版本和采样次数不变，稍后再次发起会复用同一请求，不会重复执行。';
+              msg.className = 'form-msg warn';
+            } else {
+              msg.textContent = '发起失败：' + (err && err.message || '请求失败');
+              msg.className = 'form-msg err';
+            }
+          }
+        })
+        .then(function () {
+          visibilitySubmitInFlight = false;
+          if (proj) proj.disabled = projectWasDisabled;
+          if (q) q.disabled = questionsWereDisabled;
+          updateQuestionCount();
+        });
+    });
+
+    cohortState.draftItems = [defaultDraftItem()];
+    renderQuestionSetEditor();
+    updateCohortBudgetPreview();
   }
 
   /* ---------------- 视图切换：保留原锚点和全部已挂载的状态 ---------------- */
@@ -1082,6 +2049,7 @@
     var rb = $('#refreshBtn');
     if (rb) rb.addEventListener('click', function () { loadList({ background: true }); });
     bindForm();
+    bindCohortPanels();
     wireSectionNav();
   }
 

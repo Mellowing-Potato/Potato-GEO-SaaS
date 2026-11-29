@@ -283,6 +283,9 @@ return [
         'http_timeout' => (int) env('GEO_VISIBILITY_HTTP_TIMEOUT', 250),
         // 单次提交的问题数上限（「一个问题一个 Job」红线；10 问题约 8–9 分钟）。
         'max_questions' => (int) env('GEO_VISIBILITY_MAX_QUESTIONS', 10),
+        // GEO-07 固定问集题目上限（最多 20 题）与重复采样次数上限（默认 1，最多 3）。
+        'max_cohort_questions' => (int) env('GEO_VISIBILITY_MAX_COHORT_QUESTIONS', 20),
+        'max_sample_count' => (int) env('GEO_VISIBILITY_MAX_SAMPLE_COUNT', 3),
 
         // 端点白名单（host 精确匹配，支持 '*.suffix' 子域条目）。防配置事故/密钥外发。
         'allowed_hosts' => ['ark.cn-beijing.volces.com'],

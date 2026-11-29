@@ -9,6 +9,8 @@
         'accountLoginUrl' => url('/login'),
         'accountUrl' => url('/#personal-settings'),
         'maxQuestions'    => max(1, (int) config('geo.visibility.max_questions', 10)),
+        'maxCohortQuestions' => max(1, min(20, (int) config('geo.visibility.max_cohort_questions', 20))),
+        'maxSampleCount'  => max(1, min(5, (int) config('geo.visibility.max_sample_count', 3))),
     ];
     $cssVersion = file_exists(public_path('geo-visibility.css')) ? \App\Support\PublicAssetVersion::for('geo-visibility.css') : time();
     $jsVersion  = file_exists(public_path('geo-visibility.js'))  ? \App\Support\PublicAssetVersion::for('geo-visibility.js')  : time();
@@ -71,6 +73,23 @@
 
     <!-- ============ 一、监测历史 ============ -->
     <section id="sec-list">
+        <div class="panel" id="cohortsSummaryPanel">
+            <div class="panel-head">
+                <h2 tabindex="-1">固定问集同口径分母概览</h2>
+                <span class="hint">仅对相同「问集版本 + 配置版本」汇总比较；失败与待核对样本单列，不计入品牌提及率合格分母</span>
+                <div class="spacer"></div>
+                <div class="toolbar">
+                    <select id="summaryProjectId" aria-label="概览所属项目" disabled>
+                        <option value="">正在加载项目…</option>
+                    </select>
+                    <button type="button" class="btn ghost" id="refreshCohortsBtn">刷新概览</button>
+                </div>
+            </div>
+            <div class="panel-body" id="cohortsSummaryHost">
+                <div class="state-tpl"><div class="st-icon">○</div><p>正在加载固定问集可比概览…</p></div>
+            </div>
+        </div>
+
         <div class="panel">
             <div class="panel-head"><h2 tabindex="-1">监测历史</h2><div class="spacer"></div>
                 <button class="btn ghost" id="refreshBtn">刷新</button>
@@ -94,6 +113,99 @@
 
     <!-- ============ 二、发起监测 ============ -->
     <section id="sec-new">
+        <div class="panel" id="cohortRunPanel">
+            <div class="panel-head">
+                <h2 tabindex="-1">按固定问集发起可比采样</h2>
+                <span class="hint">锁定不可变问集版本与冻结连接快照；发起前确认本轮总计划样本上限</span>
+            </div>
+            <div class="panel-body">
+                <form id="cohortRunForm" class="run-form">
+                    <label class="fld" for="cohortProjectId">
+                        <span class="fld-label">当前项目</span>
+                        <select id="cohortProjectId" disabled>
+                            <option value="">正在加载项目…</option>
+                        </select>
+                    </label>
+                    <div class="gv-form-grid">
+                        <label class="fld" for="cohortSetSelect">
+                            <span class="fld-label">固定问集（必填）</span>
+                            <select id="cohortSetSelect" disabled>
+                                <option value="">当前项目暂无固定问集</option>
+                            </select>
+                        </label>
+                        <label class="fld" for="cohortVersionSelect">
+                            <span class="fld-label">问集版本（必填，默认最新不可变版本）</span>
+                            <select id="cohortVersionSelect" disabled>
+                                <option value="">请先创建或选择固定问集</option>
+                            </select>
+                        </label>
+                        <label class="fld" for="cohortSampleCount">
+                            <span class="fld-label">每题重复采样次数（1–{{ max(1, min(5, (int) config('geo.visibility.max_sample_count', 3))) }} 次）</span>
+                            <select id="cohortSampleCount">
+                                @for ($s = 1; $s <= max(1, min(5, (int) config('geo.visibility.max_sample_count', 3))); $s++)
+                                    <option value="{{ $s }}" @if($s === 1) selected @endif>每题采样 {{ $s }} 次{{ $s === 1 ? '（默认）' : '（独立入队观测波动）' }}</option>
+                                @endfor
+                            </select>
+                        </label>
+                    </div>
+                    <div class="gv-budget-box" id="cohortBudgetPreview" aria-live="polite">
+                        请先在下方创建并确认保存当前项目的固定问集，即可在此预览本轮计划样本总数与配置版本。
+                    </div>
+                    <label class="gv-check-row" for="cohortBudgetConfirmed">
+                        <input type="checkbox" id="cohortBudgetConfirmed" disabled>
+                        <span id="cohortBudgetConfirmLabel">我已核对问集版本、配置版本与总计划样本数，确认冻结本轮调用预算</span>
+                    </label>
+                    <div class="form-actions">
+                        <button type="submit" class="btn primary" id="cohortSubmitBtn" disabled>冻结预算并发起可比采样</button>
+                        <a class="btn ghost" href="#sec-list">查看同口径分母概览</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div class="panel" id="questionSetPanel">
+            <div class="panel-head">
+                <h2 tabindex="-1">固定问集管理</h2>
+                <span class="hint">最多 {{ max(1, min(20, (int) config('geo.visibility.max_cohort_questions', 20))) }} 条核心问题；修改文本、品牌词标记或意图分层后自动保存为新版本，不覆盖历史版本</span>
+            </div>
+            <div class="panel-body">
+                <div class="toolbar gv-editor-toolbar">
+                    <select id="editorSetSelect" aria-label="选择要查看或编辑的固定问集" disabled>
+                        <option value="new">+ 新建固定问集</option>
+                    </select>
+                    <button type="button" class="btn ghost" id="newQuestionSetBtn">新建问集</button>
+                    <button type="button" class="btn ghost" id="importSuggestionsToSetBtn">导入项目候选问题（草稿）</button>
+                    <button type="button" class="btn ghost" id="addQuestionSetItemBtn">新增一题</button>
+                </div>
+                <p class="fld-help" id="editorVersionInfo">正在新建固定问集：人工确认保存后将生成不可变版本 v1。</p>
+                <p class="form-msg" id="questionSetMsg" role="status" aria-live="polite"></p>
+                <form id="questionSetForm" class="run-form">
+                    <div class="gv-form-grid">
+                        <label class="fld" for="questionSetName">
+                            <span class="fld-label">问集名称（必填）</span>
+                            <input type="text" id="questionSetName" maxlength="120" placeholder="例如：核心品类与品牌对比基准问集" required>
+                        </label>
+                        <label class="fld" for="questionSetLocale">
+                            <span class="fld-label">测试语言/地区</span>
+                            <select id="questionSetLocale">
+                                <option value="zh-CN" selected>中文（zh-CN）</option>
+                                <option value="en-US">英文（en-US）</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="gv-items-list" id="questionSetItemsHost"></div>
+                    <span class="fld-help cost-help" id="questionSetCountHelp">已配置 0 / {{ max(1, min(20, (int) config('geo.visibility.max_cohort_questions', 20))) }} 题。</span>
+                    <label class="gv-check-row" for="questionSetConfirmed">
+                        <input type="checkbox" id="questionSetConfirmed">
+                        <span>我已人工核对以上题目文本、是否含品牌提示（branded / unbranded）与意图分层（研究 / 对比 / 购买），确认保存不可变版本</span>
+                    </label>
+                    <div class="form-actions">
+                        <button type="submit" class="btn primary" id="saveQuestionSetBtn" disabled>确认保存问集版本</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         <div class="panel">
             <div class="panel-head"><h2 tabindex="-1">发起一轮监测</h2><span class="hint">单问题通常 1–4 分钟；最多 {{ max(1, (int) config('geo.visibility.max_questions', 10)) }} 个问题，每个问题独立执行</span></div>
             <div class="panel-body">

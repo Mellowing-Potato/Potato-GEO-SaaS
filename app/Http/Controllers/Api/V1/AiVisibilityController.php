@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\AiVisibilityQuestionSet;
+use App\Models\AiVisibilityQuestionSetVersion;
 use App\Models\AiVisibilityRun;
 use App\Models\Project;
 use App\Models\SkillExecution;
 use App\Services\Geo\AiVisibility\AiVisibilityConfigurationResolver;
+use App\Services\Geo\AiVisibility\AiVisibilityQuestionSetService;
 use App\Services\Geo\AiVisibility\AiVisibilityService;
 use App\Services\Reports\AiVisibilityAnalyticsFilter;
 use App\Services\Reports\AiVisibilityAnalyticsService;
@@ -18,7 +21,7 @@ use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * AI 可见性监测 API（批次二 · 单 4）。
+ * AI 可见性监测 API（批次二 · 单 4 + GEO-07 固定问集可比采样）。
  *
  * POST 花真钱（豆包直连）→ 202 异步（单次 50 秒起步，前端轮询 show）。
  * 全部端点受 geo.visibility_panel_enabled 门控（默认 false）：
@@ -30,13 +33,14 @@ class AiVisibilityController extends Controller
 
     public function __construct(
         private readonly AiVisibilityService $service,
+        private readonly AiVisibilityQuestionSetService $questionSets,
         private readonly AiVisibilityAnalyticsService $analytics,
         private readonly AiVisibilityAnalyticsFilter $filter,
         private readonly AiVisibilityConfigurationResolver $config,
     ) {}
 
     /**
-     * POST /api/v1/visibility/runs — 发起一轮监测（一个问题一个 Job，N 问题同批）。
+     * POST /api/v1/visibility/runs — 发起一轮监测（自由提问或 GEO-07 固定问集可比采样）。
      */
     public function store(Request $request): JsonResponse
     {
@@ -44,6 +48,17 @@ class AiVisibilityController extends Controller
 
         if (! $this->config->connection()) {
             throw ValidationException::withMessages(['configuration' => '未配置豆包监测，请先在设置中填写模型配置。']);
+        }
+
+        $hasCohortInput = $request->has('question_set_version_id') || $request->has('question_set_id');
+        if ($hasCohortInput && $request->has('questions')) {
+            throw ValidationException::withMessages([
+                'questions' => '单次发起只能选择固定问集采样或自由提问其中一种方式。',
+            ]);
+        }
+
+        if ($hasCohortInput) {
+            return $this->storeCohortBatch($request);
         }
 
         $maxQuestions = $this->config->maxQuestions();
@@ -140,6 +155,84 @@ class AiVisibilityController extends Controller
     }
 
     /**
+     * GET /api/v1/visibility/cohorts-summary — GEO-07 同口径分母与分层统计概览。
+     */
+    public function cohortsSummary(Request $request): JsonResponse
+    {
+        $this->assertEnabled();
+
+        $validated = $request->validate([
+            'project_id' => ['required', 'integer', 'min:1'],
+            'question_set_id' => ['nullable', 'integer', 'min:1'],
+            'question_set_version_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $project = Project::query()->whereKey($validated['project_id'])->first();
+        if (! $project) {
+            throw ValidationException::withMessages([
+                'project_id' => 'The selected project_id is invalid.',
+            ]);
+        }
+
+        return response()->json([
+            'data' => $this->analytics->cohortsSummary(
+                project: $project,
+                questionSetId: isset($validated['question_set_id']) ? (int) $validated['question_set_id'] : null,
+                questionSetVersionId: isset($validated['question_set_version_id']) ? (int) $validated['question_set_version_id'] : null,
+            ),
+            'current_config_preview' => $this->config->currentConfigPreview(),
+        ]);
+    }
+
+    /**
+     * GET /api/v1/visibility/batches/{batchId}/export/{format?} — 导出本轮分母与逐样本明细。
+     */
+    public function exportBatch(string $batchId, string $format = 'csv'): Response|JsonResponse|StreamedResponse
+    {
+        $this->assertEnabled();
+
+        $format = strtolower(trim($format));
+        if (! in_array($format, ['csv', 'json'], true)) {
+            return response()->json(['message' => 'Unsupported format: '.$format], 404);
+        }
+
+        $export = $this->analytics->buildBatchExportPayload(trim($batchId));
+        if ($export === null) {
+            abort(404);
+        }
+
+        $safeBatch = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $export['batch_id']) ?: 'batch';
+
+        if ($format === 'json') {
+            $json = json_encode($export, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+
+            return response()->stream(
+                function () use ($json): void {
+                    echo $json;
+                },
+                200,
+                [
+                    'Content-Type' => 'application/json; charset=utf-8',
+                    'Content-Disposition' => 'attachment; filename="ai-visibility-cohort-'.$safeBatch.'.json"',
+                ],
+            );
+        }
+
+        $csv = $this->analytics->formatBatchExportCsv($export);
+
+        return response()->stream(
+            function () use ($csv): void {
+                echo $csv;
+            },
+            200,
+            [
+                'Content-Type' => 'text/csv; charset=utf-8',
+                'Content-Disposition' => 'attachment; filename="ai-visibility-cohort-'.$safeBatch.'.csv"',
+            ],
+        );
+    }
+
+    /**
      * GET /api/v1/visibility/question-suggestions — 复用项目已有意图问题库。
      *
      * 这是纯数据库读取；不会调用模型，也不会产生扣点。若项目还没有完整的意图
@@ -187,10 +280,14 @@ class AiVisibilityController extends Controller
             $source = 'project_profile';
         }
 
+        $limit = max($this->config->maxQuestions(), $this->config->maxCohortQuestions());
+        $sliced = array_slice($suggestions, 0, $limit);
+
         return response()->json([
-            'data' => array_slice($suggestions, 0, $this->config->maxQuestions()),
+            'data' => $this->questionSets->enrichSuggestions($project, $sliced),
             'source' => $source,
             'incurs_charge' => false,
+            'requires_user_confirmation' => true,
         ]);
     }
 
@@ -249,6 +346,136 @@ class AiVisibilityController extends Controller
     }
 
     // ── 私有 ─────────────────────────────────────────────────────────────
+
+    private function storeCohortBatch(Request $request): JsonResponse
+    {
+        $maxCohortQuestions = $this->config->maxCohortQuestions();
+        $maxSampleCount = $this->config->maxSampleCount();
+
+        $validated = $request->validate([
+            'project_id' => ['required', 'integer', 'min:1'],
+            'question_set_id' => ['nullable', 'integer', 'min:1'],
+            'question_set_version_id' => ['required_without:question_set_id', 'nullable', 'integer', 'min:1'],
+            'sample_count' => ['nullable', 'integer', 'min:1', 'max:'.$maxSampleCount],
+            'budget_confirmed' => ['required', 'accepted'],
+            'budget_max_runs' => ['required', 'integer', 'min:1', 'max:'.($maxCohortQuestions * $maxSampleCount)],
+        ]);
+
+        $project = Project::query()->whereKey($validated['project_id'])->first();
+        if (! $project) {
+            throw ValidationException::withMessages([
+                'project_id' => 'The selected project_id is invalid.',
+            ]);
+        }
+
+        $version = $this->resolveProjectCohortVersion($project, $validated);
+        $questionCount = $version->items->count();
+        if ($questionCount < 1 || $questionCount > $maxCohortQuestions) {
+            throw ValidationException::withMessages([
+                'question_set_version_id' => '固定问集版本的题目数超出允许范围。',
+            ]);
+        }
+
+        $sampleCount = (int) ($validated['sample_count'] ?? AiVisibilityQuestionSet::DEFAULT_SAMPLE_COUNT);
+        $plannedTotalRuns = $questionCount * $sampleCount;
+
+        if ((int) $validated['budget_max_runs'] !== $plannedTotalRuns) {
+            throw ValidationException::withMessages([
+                'budget_max_runs' => '计划总样本数与冻结预算上限不一致（应为 '.$plannedTotalRuns.' 次独立调用），请核对后重新确认。',
+            ]);
+        }
+
+        $created = $this->service->createCohortRuns(
+            userId: (int) $request->user()->id,
+            projectId: (int) $project->id,
+            version: $version,
+            sampleCount: $sampleCount,
+        );
+
+        Log::info('AiVisibility: cohort batch created.', [
+            'batch_id' => $created['batch_id'],
+            'question_set_id' => $version->question_set_id,
+            'question_set_version_id' => $version->id,
+            'sample_count' => $sampleCount,
+            'planned_runs' => count($created['runs']),
+            'config_version' => $created['config_version'],
+            'project_id' => $project->id,
+            'user_id' => $request->user()->id,
+        ]);
+
+        return response()->json([
+            'message' => '已冻结预算并提交固定问集采样（共 '.$plannedTotalRuns.' 次独立观测）。请轮询 runs 接口获取进度。',
+            'batch_id' => $created['batch_id'],
+            'question_count' => count($created['runs']),
+            'cohort' => [
+                'question_set_id' => $version->question_set_id,
+                'question_set_version_id' => $version->id,
+                'version_number' => $version->version_number,
+                'locale' => $version->locale,
+                'base_question_count' => $questionCount,
+                'sample_count' => $sampleCount,
+                'planned_total_runs' => $plannedTotalRuns,
+                'config_version' => $created['config_version'],
+            ],
+            'runs' => array_map(
+                fn (AiVisibilityRun $run): array => $this->runSummary($run),
+                $created['runs'],
+            ),
+        ], 202);
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function resolveProjectCohortVersion(Project $project, array $validated): AiVisibilityQuestionSetVersion
+    {
+        if (! empty($validated['question_set_version_id'])) {
+            $query = AiVisibilityQuestionSetVersion::query()
+                ->with(['questionSet', 'items'])
+                ->where('project_id', $project->id)
+                ->whereKey((int) $validated['question_set_version_id']);
+
+            if (! empty($validated['question_set_id'])) {
+                $query->where('question_set_id', (int) $validated['question_set_id']);
+            }
+
+            $version = $query->first();
+            if (! $version || ! $version->questionSet || $version->questionSet->status !== AiVisibilityQuestionSet::STATUS_ACTIVE) {
+                throw ValidationException::withMessages([
+                    'question_set_version_id' => '所选固定问集版本不存在或不属于当前项目。',
+                ]);
+            }
+
+            return $version;
+        }
+
+        $set = AiVisibilityQuestionSet::query()
+            ->where('project_id', $project->id)
+            ->where('status', AiVisibilityQuestionSet::STATUS_ACTIVE)
+            ->whereKey((int) $validated['question_set_id'])
+            ->first();
+
+        if (! $set || ! $set->current_version_id) {
+            throw ValidationException::withMessages([
+                'question_set_id' => '所选固定问集不存在或不属于当前项目。',
+            ]);
+        }
+
+        $version = AiVisibilityQuestionSetVersion::query()
+            ->with(['questionSet', 'items'])
+            ->where('project_id', $project->id)
+            ->where('question_set_id', $set->id)
+            ->whereKey($set->current_version_id)
+            ->first();
+
+        if (! $version) {
+            throw ValidationException::withMessages([
+                'question_set_version_id' => '固定问集当前版本不存在。',
+            ]);
+        }
+
+        return $version;
+    }
 
     private function assertEnabled(): void
     {
@@ -316,6 +543,16 @@ class AiVisibilityController extends Controller
             'batch_id' => $run->batch_id,
             'question_index' => $run->question_index,
             'question' => $run->question,
+            'question_set_id' => $run->question_set_id,
+            'question_set_version_id' => $run->question_set_version_id,
+            'question_item_key' => $run->question_item_key,
+            'intent_tier' => $run->intent_tier,
+            'is_branded' => $run->is_branded,
+            'brand_type' => $run->is_branded === null ? null : ($run->is_branded ? 'branded' : 'unbranded'),
+            'sample_no' => $run->sample_no,
+            'planned_samples' => $run->planned_samples,
+            'locale' => $run->locale,
+            'config_version' => $run->config_version,
             'status' => $run->status,
             'is_terminal' => $run->isTerminal(),
             'project_id' => $run->project_id,
