@@ -12,6 +12,7 @@
                             <span class="spacer"></span>
                             <button class="button primary small" id="createKnowledgeBaseButton" type="button" data-kb-only="bases">新建知识库</button>
                             <button class="button secondary small" id="reloadKnowledgeBasesButton" type="button" data-kb-only="bases">刷新</button>
+                            <button class="button secondary small" id="kbOpenEmbeddingSettingsButton" type="button" data-kb-only="bases">更换向量模型</button>
                             <button class="button danger small" id="kbWorkspacePurgeButton" type="button" data-kb-only="bases">清空当前工作区全部材料</button>
                             <button class="button primary small" id="ekNewButton" type="button" data-kb-only="enterprise" hidden>＋ 新建档案</button>
                             <button class="button secondary small" id="ekReloadButton" type="button" data-kb-only="enterprise" hidden>刷新</button>
@@ -25,6 +26,12 @@
 
                     <!-- 知识库 segment (A 段) -->
                     <div data-kb-segment="bases">
+                    <div class="callout" id="kbEmbeddingReindexBanner" hidden>
+                        <p class="muted" id="kbEmbeddingReindexText" role="status" aria-live="polite"></p>
+                        <div class="panel-actions">
+                            <button class="button secondary small" id="kbEmbeddingReindexManageButton" type="button">前往模型配置查看 / 管理</button>
+                        </div>
+                    </div>
                     <div class="kb-stats" id="kbStats"></div>
                     <div class="kb-create-form" id="kbCreateForm" hidden>
                         <form class="form-grid" id="createKbForm">

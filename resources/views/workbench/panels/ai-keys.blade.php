@@ -103,8 +103,8 @@
                 <p data-model-status class="muted">未配置</p>
             </div>
             @if ($slot === 'embedding')
-                <p>选定后，如需更换，需要清空知识库并重新导入。</p>
-                <p class="muted">知识库只接受 1024 维向量。更换模型前，请在知识库中自行删除材料。</p>
+                <p>首次配置可直接保存；工作区已有入库材料时，填写目标模型配置（自定义模型请先点击「测试连接」）后点击「更换向量模型并重建索引」，即可保留全部已有材料。</p>
+                <p class="muted">知识库只接受 1024 维向量。影子重建完成并原子切换前，在线检索继续只使用原模型与原代际向量，绝不混用。</p>
             @elseif ($slot === 'visibility')
                 <p class="muted">联网搜索费用按你的火山方舟账户计算。</p>
             @endif
@@ -137,6 +137,9 @@
                 <div class="model-config-actions">
                     <button class="button primary small" type="submit">保存配置</button>
                     <button class="button secondary small" type="button" data-test-model>测试连接</button>
+                    @if ($slot === 'embedding')
+                        <button class="button secondary small" type="button" id="embeddingReindexOpenButton" data-embedding-reindex-open>更换向量模型并重建索引</button>
+                    @endif
                     <button class="button secondary small" type="button" data-aikey-action="toggle" hidden>停用</button>
                     <button class="button danger small" type="button" data-aikey-action="delete" hidden>删除 Key</button>
                     @if ($supportsMagpie)
@@ -147,6 +150,30 @@
             </div>
             <p data-model-message role="status"></p>
         </form>
+        @if ($slot === 'embedding')
+            <div class="callout" id="embeddingReindexStatusBox" hidden>
+                <strong id="embeddingReindexStatusTitle">向量索引重建状态</strong>
+                <p class="muted" id="embeddingReindexStatusSummary" role="status" aria-live="polite"></p>
+                <p class="form-message" id="embeddingReindexStatusError" role="status" aria-live="polite" hidden></p>
+                <div class="model-config-actions" id="embeddingReindexStatusActions" hidden>
+                    <button class="button primary small" type="button" id="embeddingReindexRetryButton" hidden>重试未完成批次</button>
+                    <button class="button danger small" type="button" id="embeddingReindexCancelButton" hidden>取消重建并保留原模型</button>
+                    <button class="button secondary small" type="button" id="embeddingReindexRefreshButton">刷新进度</button>
+                </div>
+            </div>
+            <dialog id="embeddingReindexDialog" class="geo-ui-dialog" aria-labelledby="embeddingReindexDialogTitle">
+                <form id="embeddingReindexConfirmForm">
+                    <h2 id="embeddingReindexDialogTitle">更换向量模型并重建索引</h2>
+                    <p id="embeddingReindexDialogWarning">系统将为当前工作区已有知识切片在独立新代际重新计算 1024 维向量（不重抓网页、不重跑 PDF 视觉识别，原文档与切片 ID 保持不变）。全部完成并原子切换前，在线检索继续使用原模型；重建会产生目标供应商的向量化调用费用。</p>
+                    <p id="embeddingReindexDialogSummary" role="status" aria-live="polite">正在读取受影响材料与预估批次…</p>
+                    <p class="form-message" id="embeddingReindexDialogMessage" role="status" aria-live="polite"></p>
+                    <div class="geo-ui-dialog-actions">
+                        <button type="button" class="button secondary small" id="embeddingReindexDialogCancel">取消</button>
+                        <button type="submit" class="button primary small" id="embeddingReindexDialogSubmit" data-dialog-accept disabled>确认重建并切换</button>
+                    </div>
+                </form>
+            </dialog>
+        @endif
         @if ($supportsMagpie)
             <div class="model-magpie">
                 <h4>Magpie</h4>
