@@ -40,6 +40,7 @@ class IngestKnowledgeDocumentJob implements ShouldQueue
     public function __construct(
         public int $tenantId,
         public int $documentId,
+        public ?int $purgeEpoch = null,
     ) {
         $this->onQueue('knowledge');
     }
@@ -54,6 +55,10 @@ class IngestKnowledgeDocumentJob implements ShouldQueue
             ]);
             return;
         }
+        $currentEpoch = (int) ($tenant->knowledge_purge_epoch ?? 0);
+        if ($this->purgeEpoch !== null && $currentEpoch !== $this->purgeEpoch) {
+            return;
+        }
 
         try {
             TenantContext::set($tenant);
@@ -63,6 +68,9 @@ class IngestKnowledgeDocumentJob implements ShouldQueue
                 Log::error('IngestKnowledgeDocumentJob: document not found', [
                     'document_id' => $this->documentId,
                 ]);
+                return;
+            }
+            if ((int) $document->purge_epoch !== $currentEpoch) {
                 return;
             }
 
@@ -85,6 +93,9 @@ class IngestKnowledgeDocumentJob implements ShouldQueue
     {
         $tenant = Tenant::find($this->tenantId);
         if (! $tenant) {
+            return;
+        }
+        if ($this->purgeEpoch !== null && (int) ($tenant->knowledge_purge_epoch ?? 0) !== $this->purgeEpoch) {
             return;
         }
 

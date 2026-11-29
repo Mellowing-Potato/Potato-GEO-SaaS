@@ -3,6 +3,7 @@
 namespace App\Services\Knowledge;
 
 use App\Exceptions\IngestionFailure;
+use App\Exceptions\KnowledgeDocumentUnavailable;
 use App\Models\KnowledgeBase;
 use App\Models\KnowledgeChunk;
 use App\Models\KnowledgeDocument;
@@ -319,8 +320,10 @@ class DocumentIngestionService
      *     FatalError 不是异常，本类 catch(\Throwable) 接不住，文档会永远卡在 pending
      *     （正是 MAX_TEXT_CHARS 那道闸门要防的同一类失效）。
      */
-    private function fetchUrlText(KnowledgeDocument $document): string
+    private function fetchUrlText(KnowledgeDocument $document, ?int $expectedEpoch = null): string
     {
+        $expectedEpoch ??= (int) $document->purge_epoch;
+        $this->assertPurgeEpoch($document, $expectedEpoch);
         // 防御性剥离：即使文档是绕过 stageUrl 外部创建的，抓取时也不带 fragment 发出去。
         $url = $this->stripFragment($document->source_url);
 
@@ -369,6 +372,7 @@ class DocumentIngestionService
         }
 
         $html = $response->body();
+        $this->assertPurgeEpoch($document, $expectedEpoch);
 
         // 尝试提取 <title> 作为文档标题（仅当登记时没给自定义标题时）
         if ($document->title === $url
@@ -385,6 +389,7 @@ class DocumentIngestionService
             throw new IngestionFailure('这个网页几乎没有可提取的正文（可能内容由脚本动态生成），请换一个网址或改用文件上传。');
         }
 
+        $this->assertPurgeEpoch($document, $expectedEpoch);
         $metadata = $document->metadata ?? [];
         $metadata['extraction_quality'] = app(\App\Services\Content\WebExtractionQuality::class)->assess($html, $text);
         $document->update(['metadata' => $metadata]);
@@ -470,19 +475,28 @@ class DocumentIngestionService
         );
     }
 
+    private function assertPurgeEpoch(KnowledgeDocument $document, int $expectedEpoch): KnowledgeDocument
+    {
+        return app(KnowledgeLifecycle::class)->assertActiveDocumentEpoch($document, $expectedEpoch);
+    }
+
     private function processWithinBillingContext(KnowledgeDocument $document): KnowledgeDocument
     {
+        $expectedEpoch = (int) $document->purge_epoch;
         try {
+            $this->assertPurgeEpoch($document, $expectedEpoch);
             app(\App\Services\AI\ModelConfiguration::class)->assertDocumentModel($document);
             $document->refresh();
             if ($document->status === 'ready') {
                 return $document;
             }
+            $this->assertPurgeEpoch($document, $expectedEpoch);
             $document->markProcessing();
 
             $extracted = $document->source_type === 'url'
-                ? ['text' => $this->fetchUrlText($document), 'pages' => null]
+                ? ['text' => $this->fetchUrlText($document, $expectedEpoch), 'pages' => null]
                 : $this->extractText($document->file_path, $document->mime_type);
+            $this->assertPurgeEpoch($document, $expectedEpoch);
 
             $text = $extracted['text'];
             $pageCount = $extracted['pages'] ?? null;
@@ -496,6 +510,7 @@ class DocumentIngestionService
             $missingPoppler = $visionApplicable ? $poppler->missing() : [];
             if ($missingPoppler !== []) {
                 $visionNotice = $poppler->notice($missingPoppler);
+                $this->assertPurgeEpoch($document, $expectedEpoch);
                 $document->update(['metadata' => array_replace($document->metadata ?? [], ['vision_notice' => $visionNotice])]);
             } elseif ($document->mime_type === 'application/pdf' || str_starts_with((string) $document->mime_type, 'image/')) {
                 $availability = app(ModelConnectionResolver::class)->availability(
@@ -505,13 +520,16 @@ class DocumentIngestionService
                 );
                 if (! $availability['available']) {
                     $visionNotice = '图片未识别：'.$availability['message'];
+                    $this->assertPurgeEpoch($document, $expectedEpoch);
                     $document->update(['metadata' => array_replace($document->metadata ?? [], ['vision_notice' => $visionNotice])]);
                 }
             }
             // A saved per-page result is local and remains usable after the source changes.
             if ($visionApplicable && $missingPoppler === [] && ($visionNotice === null || ! empty($document->metadata['vision_attempts']))) {
                 try {
-                    $vision = $this->extractWithVision($document);
+                    $vision = $this->extractWithVision($document, $expectedEpoch);
+                } catch (KnowledgeDocumentUnavailable $e) {
+                    throw $e;
                 } catch (\Throwable $e) {
                     Log::warning('Vision extraction degraded to text layer', [
                         'document_id' => $document->id,
@@ -551,7 +569,8 @@ class DocumentIngestionService
                 $chunkPages = $this->mapChunksToPages($chunks, $text, $vision['page_starts']);
             }
 
-            $chunkCount = $this->embedAndStoreChunks($document, $chunks);
+            $chunkCount = $this->embedAndStoreChunks($document, $chunks, $expectedEpoch);
+            $this->assertPurgeEpoch($document, $expectedEpoch);
 
             // A2：把提取情况写进 metadata，让前端能暴露「假成功」（§1.2）。
             // 取不到页数就写 null，绝不编一个数字（§2.A2）。
@@ -586,6 +605,7 @@ class DocumentIngestionService
                     ->where('tenant_id', $document->tenant_id)
                     ->where('knowledge_base_id', $document->knowledge_base_id)
                     ->where('project_id', $document->project_id)
+                    ->where('purge_epoch', $expectedEpoch)
                     ->update(['review_status' => 'archived']);
             }
 
@@ -595,6 +615,8 @@ class DocumentIngestionService
             ]);
 
             return $document->fresh();
+        } catch (KnowledgeDocumentUnavailable $e) {
+            throw $e;
         } catch (\Throwable $e) {
             // 存进库的这句话会显示在客户的浏览器里，所以只有 IngestionFailure 的原话能过去；
             // 其余异常（数据库报错、网关连不上、解析库炸了）一律换成通用提示，原文只进日志。
@@ -646,8 +668,10 @@ class DocumentIngestionService
      *
      * @return null|array{text:string, pages:int, method:string, vision_pages:list<int>, failed_pages:list<int>, unverified_terms:list<string>, page_starts:array<int,int>, prompt_tokens:int, completion_tokens:int, duration_seconds:float, provider:?string, model:?string}
      */
-    private function extractWithVision(KnowledgeDocument $document): ?array
+    private function extractWithVision(KnowledgeDocument $document, ?int $expectedEpoch = null): ?array
     {
+        $expectedEpoch ??= (int) $document->purge_epoch;
+        $this->assertPurgeEpoch($document, $expectedEpoch);
         $absPath = Storage::disk('local')->path($document->file_path);
         if (! is_file($absPath)) {
             Log::warning('Vision extraction: source file missing', [
@@ -671,7 +695,7 @@ class DocumentIngestionService
             return null;
         }
 
-        $extraction = (new VisionPageExtractor($this->aiProvider))->extract($document, $absPath, $analysis);
+        $extraction = (new VisionPageExtractor($this->aiProvider))->extract($document, $absPath, $analysis, $expectedEpoch);
 
         // 按页合并：页与页之间用空行隔开，同时记下每页在合并正文里的起始偏移，
         // 供 B6 的切片→页号映射使用。
@@ -991,8 +1015,9 @@ class DocumentIngestionService
     /**
      * Generate embeddings for chunks and store as KnowledgeChunk records
      */
-    private function embedAndStoreChunks(KnowledgeDocument $document, array $chunks): int
+    private function embedAndStoreChunks(KnowledgeDocument $document, array $chunks, ?int $expectedEpoch = null): int
     {
+        $expectedEpoch ??= (int) $document->purge_epoch;
         $tenantId = $document->tenant_id;
         $count = 0;
         // Reprocessing identical content reuses each batch attempt. A changed
@@ -1003,11 +1028,14 @@ class DocumentIngestionService
         $batchSize = $embeddingKey && config("ai-providers.{$embeddingKey->provider}.embedding_protocol") === 'ark_multimodal' ? 1 : 10;
         $batches = array_chunk($chunks, $batchSize);
         foreach ($batches as $batchIndex => $batch) {
+            $this->assertPurgeEpoch($document, $expectedEpoch);
             $attemptKey = $contentVersion.':'.$batchIndex;
             $journal = DB::connection()->getDriverName() === 'sqlite' ? new PendingEmbeddingResponse($document, $attemptKey) : null;
             $received = $journal?->read();
-            $state = DB::transaction(function () use ($document, $attemptKey, $batch, $received) {
+            $state = DB::transaction(function () use ($document, $attemptKey, $batch, $received, $expectedEpoch) {
+                $this->assertPurgeEpoch($document, $expectedEpoch);
                 $current = KnowledgeDocument::query()->whereKey($document->id)->lockForUpdate()->firstOrFail();
+                $this->assertPurgeEpoch($current, $expectedEpoch);
                 app(\App\Services\AI\ModelConfiguration::class)->assertDocumentModel($current);
                 $metadata = $current->metadata ?? [];
                 $prior = $metadata['embedding_batches'][$attemptKey] ?? null;
@@ -1030,17 +1058,20 @@ class DocumentIngestionService
             }, attempts: 3);
 
             if ($state === null) {
+                $this->assertPurgeEpoch($document, $expectedEpoch);
                 // This is the only external call. No database retry can reach it.
                 $result = $received ?? $this->aiProvider->embedBatch($batch, 'embedding', [
                     'feature_id' => 'knowledge-ingestion', 'task_id' => 'document:'.$document->id.':'.$contentVersion,
                     'step_id' => (string) $batchIndex,
                 ]);
+                $this->assertPurgeEpoch($document, $expectedEpoch);
                 try {
-                    $state = $this->saveEmbeddingBatch($document, $attemptKey, $batch, $count, $result, $batchIndex, count($batches));
+                    $state = $this->saveEmbeddingBatch($document, $attemptKey, $batch, $count, $result, $batchIndex, count($batches), $expectedEpoch);
                 } catch (\PDOException $e) {
                     if (! $journal || ! app(ConcurrencyErrorDetector::class)->causedByConcurrencyError($e)) {
                         throw $e;
                     }
+                    $this->assertPurgeEpoch($document, $expectedEpoch);
                     $journal->save($result);
                     throw new IngestionFailure('数据库正忙，模型回执已保存在本地；重试本次入库任务可继续处理。');
                 }
@@ -1061,7 +1092,7 @@ class DocumentIngestionService
                 $journal->forget(); // The same response is now committed in the database.
             }
             if ($state['status'] === 'usage_pending') {
-                $state = $this->recordEmbeddingBatchUsage($document, $attemptKey, $batchIndex);
+                $state = $this->recordEmbeddingBatchUsage($document, $attemptKey, $batchIndex, $expectedEpoch);
             }
             if ($state['status'] === 'failed') {
                 throw new IngestionFailure($state['error']);
@@ -1081,8 +1112,9 @@ class DocumentIngestionService
 
     /** Store a received response before settlement so queue replay can finish it locally. */
     private function saveEmbeddingBatch(KnowledgeDocument $document, string $key, array $batch, int $offset,
-        array $result, int $batchIndex, int $totalBatches): array
+        array $result, int $batchIndex, int $totalBatches, ?int $expectedEpoch = null): array
     {
+        $expectedEpoch ??= (int) $document->purge_epoch;
         $embeddings = $result['embeddings'] ?? [];
         $error = null;
         if ($embeddings === []) {
@@ -1101,8 +1133,10 @@ class DocumentIngestionService
                 'model' => $result['model'], 'gateway' => $result['gateway'] ?? []];
         }
 
-        return DB::transaction(function () use ($document, $key, $state, $batch, $offset, $embeddings, $result, $error) {
+        return DB::transaction(function () use ($document, $key, $state, $batch, $offset, $embeddings, $result, $error, $expectedEpoch) {
+            $this->assertPurgeEpoch($document, $expectedEpoch);
             $current = KnowledgeDocument::query()->whereKey($document->id)->lockForUpdate()->firstOrFail();
+            $this->assertPurgeEpoch($current, $expectedEpoch);
             app(\App\Services\AI\ModelConfiguration::class)->assertDocumentModel($current);
             $meta = $current->metadata ?? [];
             $prior = $meta['embedding_batches'][$key] ?? [];
@@ -1130,10 +1164,13 @@ class DocumentIngestionService
         }, attempts: 3);
     }
 
-    private function recordEmbeddingBatchUsage(KnowledgeDocument $document, string $key, int $batchIndex): array
+    private function recordEmbeddingBatchUsage(KnowledgeDocument $document, string $key, int $batchIndex, ?int $expectedEpoch = null): array
     {
-        return DB::transaction(function () use ($document, $key, $batchIndex) {
+        $expectedEpoch ??= (int) $document->purge_epoch;
+        return DB::transaction(function () use ($document, $key, $batchIndex, $expectedEpoch) {
+            $this->assertPurgeEpoch($document, $expectedEpoch);
             $current = KnowledgeDocument::query()->whereKey($document->id)->lockForUpdate()->firstOrFail();
+            $this->assertPurgeEpoch($current, $expectedEpoch);
             $meta = $current->metadata;
             $state = $meta['embedding_batches'][$key];
             if ($state['status'] !== 'usage_pending') {

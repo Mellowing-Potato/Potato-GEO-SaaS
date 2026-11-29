@@ -3,10 +3,12 @@
 namespace App\Models;
 
 use App\Support\Concerns\BelongsToTenant;
+use App\Support\TenantContext;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Schema;
 
 class KnowledgeDocument extends Model
 {
@@ -29,13 +31,28 @@ class KnowledgeDocument extends Model
         'review_status',
         'error_message',
         'metadata',
+        'purge_epoch',
     ];
 
     protected $casts = [
         'metadata' => 'array',
         'file_size' => 'integer',
         'chunk_count' => 'integer',
+        'purge_epoch' => 'integer',
     ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (KnowledgeDocument $document): void {
+            if ($document->purge_epoch !== null) {
+                return;
+            }
+            $tenantId = $document->tenant_id ?: (TenantContext::has() ? TenantContext::id() : null);
+            if ($tenantId && Schema::hasColumn('tenants', 'knowledge_purge_epoch')) {
+                $document->purge_epoch = (int) (Tenant::query()->whereKey($tenantId)->value('knowledge_purge_epoch') ?? 0);
+            }
+        });
+    }
 
     // Relationships
     public function knowledgeBase(): BelongsTo
@@ -98,8 +115,11 @@ class KnowledgeDocument extends Model
             'status' => 'failed',
             'error_message' => $error,
         ];
+        $tenantEpoch = (int) (Tenant::query()->whereKey($this->tenant_id)->value('knowledge_purge_epoch') ?? 0);
         if (self::query()->where('tenant_id', $this->tenant_id)->whereKey($this->id)
-            ->where('status', '!=', 'deleting')->update($changes)) {
+            ->where('status', '!=', 'deleting')
+            ->where('purge_epoch', $tenantEpoch)
+            ->update($changes)) {
             $this->forceFill($changes);
         }
     }

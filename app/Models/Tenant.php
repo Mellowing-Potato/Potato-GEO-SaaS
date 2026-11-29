@@ -16,12 +16,14 @@ class Tenant extends Model
         'plan',
         'settings',
         'status',
+        'knowledge_purge_epoch',
     ];
 
     protected function casts(): array
     {
         return [
             'settings' => 'array',
+            'knowledge_purge_epoch' => 'integer',
         ];
     }
 

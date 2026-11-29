@@ -83,8 +83,9 @@ class VisionPageExtractor
      *         token 合计只含 ok 页 —— B7 扣费时失败页的 token 不计入（执行书 §7）。
      *         provider/model/duration 同样只统计 ok 页，供 B7 聚合成一次扣费调用。
      */
-    public function extract(KnowledgeDocument $document, string $pdfAbsPath, array $analysis): array
+    public function extract(KnowledgeDocument $document, string $pdfAbsPath, array $analysis, ?int $expectedEpoch = null): array
     {
+        $expectedEpoch ??= (int) $document->purge_epoch;
         $pages = [];
         $gatewayRequests = [];
         $billableRequests = [];
@@ -99,6 +100,7 @@ class VisionPageExtractor
             if (! ($info['needs_vision'] ?? false)) {
                 continue;
             }
+            app(KnowledgeLifecycle::class)->assertActiveDocumentEpoch($document, $expectedEpoch);
 
             // A missing rasterizer must never start a paid vision request.
             if (app(PopplerTools::class)->missing(['pdftoppm']) !== []) {
@@ -114,15 +116,16 @@ class VisionPageExtractor
             }
 
             // ── B4-3/B4-4 调用 + 截断重试 ──
-            $result = $this->transcribeOnce($document, $jpg, self::MAX_TOKENS);
+            $result = $this->transcribeOnce($document, $jpg, self::MAX_TOKENS, $expectedEpoch);
             if ($result->gateway) $gatewayRequests[] = $result->gateway;
 
             if ($result->success && $result->finishReason === 'length') {
+                app(KnowledgeLifecycle::class)->assertActiveDocumentEpoch($document, $expectedEpoch);
                 Log::warning('VisionPageExtractor: page hit max_tokens, retrying once at 8192', [
                     'document_id' => $document->id,
                     'page' => $page,
                 ]);
-                $result = $this->transcribeOnce($document, $jpg, self::RETRY_MAX_TOKENS);
+                $result = $this->transcribeOnce($document, $jpg, self::RETRY_MAX_TOKENS, $expectedEpoch);
                 if ($result->gateway) $gatewayRequests[] = $result->gateway;
             }
 
@@ -297,11 +300,15 @@ class VisionPageExtractor
     }
 
     /** Durable per-page checkpoint prevents duplicate calls after a worker restart. */
-    private function transcribeOnce(KnowledgeDocument $document, string $jpgPath, int $maxTokens): AiProviderCallResult
+    private function transcribeOnce(KnowledgeDocument $document, string $jpgPath, int $maxTokens, ?int $expectedEpoch = null): AiProviderCallResult
     {
+        $expectedEpoch ??= (int) $document->purge_epoch;
+        $lifecycle = app(KnowledgeLifecycle::class);
         $attempt = basename($jpgPath).':'.$maxTokens.':'.hash_file('sha256', $jpgPath);
-        $saved = DB::transaction(function () use ($document, $attempt): ?array {
+        $saved = DB::transaction(function () use ($document, $attempt, $expectedEpoch, $lifecycle): ?array {
+            $lifecycle->assertActiveDocumentEpoch($document, $expectedEpoch);
             $current = KnowledgeDocument::query()->whereKey($document->id)->lockForUpdate()->firstOrFail();
+            $lifecycle->assertActiveDocumentEpoch($current, $expectedEpoch);
             $metadata = $current->metadata ?? [];
             $prior = $metadata['vision_attempts'][$attempt] ?? null;
             if ($prior !== null) {
@@ -315,11 +322,14 @@ class VisionPageExtractor
         if ($saved !== null) {
             return new AiProviderCallResult(...$saved);
         }
+        $lifecycle->assertActiveDocumentEpoch($document, $expectedEpoch);
         $result = $this->transcribe(
             $jpgPath, $maxTokens, 'document:'.$document->id, $document->metadata['vision_connection_snapshot'] ?? null,
         );
-        DB::transaction(function () use ($document, $attempt, $result): void {
+        DB::transaction(function () use ($document, $attempt, $result, $expectedEpoch, $lifecycle): void {
+            $lifecycle->assertActiveDocumentEpoch($document, $expectedEpoch);
             $current = KnowledgeDocument::query()->whereKey($document->id)->lockForUpdate()->firstOrFail();
+            $lifecycle->assertActiveDocumentEpoch($current, $expectedEpoch);
             $metadata = $current->metadata ?? [];
             $metadata['vision_attempts'][$attempt] = ['status' => 'recorded', 'result' => get_object_vars($result)];
             $current->update(['metadata' => $metadata]);
