@@ -208,3 +208,25 @@ a { color: var(--md-primary-hover); text-decoration: none; }
 /* EXEC-09B / B5: static inline styles, using existing page selectors. */
 .geo-app #sec-list .panel-body { padding-top: 0; }
 .geo-app .run-row { cursor: pointer; }
+
+/* GEO-07: fixed question sets, comparable cohort budget preview, and denominator cards. */
+.geo-visibility .gv-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: var(--md-space-4); }
+.geo-visibility .gv-budget-box { margin: 0 0 var(--md-space-4); padding: var(--md-space-4); border: 1px solid var(--md-border); border-radius: var(--md-radius-sm); background: var(--md-surface-soft); color: var(--md-text-secondary); font-size: var(--md-fs-xs); line-height: var(--md-leading-ui); }
+.geo-visibility .gv-budget-box strong { color: var(--md-text-strong); font-weight: var(--md-weight-semibold); }
+.geo-visibility .gv-check-row { display: flex; align-items: flex-start; gap: var(--md-space-2); margin: 0 0 var(--md-space-4); font-size: var(--md-fs-xs); line-height: var(--md-leading-snug); color: var(--md-text-secondary); cursor: pointer; }
+.geo-visibility .gv-check-row input[type="checkbox"] { width: auto; min-height: 0; margin: var(--md-space-1) 0 0; flex: 0 0 auto; }
+.geo-visibility .gv-editor-toolbar { margin-bottom: var(--md-space-3); }
+.geo-visibility .gv-items-list { display: flex; flex-direction: column; gap: var(--md-space-3); margin-bottom: var(--md-space-3); }
+.geo-visibility .gv-item-row { padding: var(--md-space-3); border: 1px solid var(--md-border-subtle); border-radius: var(--md-radius-sm); background: var(--md-surface-soft); display: flex; flex-direction: column; gap: var(--md-space-2); }
+.geo-visibility .gv-item-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: var(--md-space-2); align-items: center; }
+.geo-visibility .gv-item-index { font-size: var(--md-fs-xs); font-weight: var(--md-weight-medium); color: var(--md-text-muted); }
+.geo-visibility .gv-cohort-list { display: flex; flex-direction: column; gap: var(--md-space-4); padding-top: var(--md-space-2); }
+.geo-visibility .gv-cohort-card { border: 1px solid var(--md-border); border-radius: var(--md-radius-md); padding: var(--md-space-4); background: var(--md-surface); display: flex; flex-direction: column; gap: var(--md-space-4); }
+.geo-visibility .gv-cohort-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--md-space-3); flex-wrap: wrap; }
+.geo-visibility .gv-cohort-title { font-size: var(--md-fs-base); font-weight: var(--md-weight-semibold); color: var(--md-text-strong); }
+.geo-visibility .gv-cohort-meta { font-size: var(--md-fs-xs); color: var(--md-text-muted); overflow-wrap: anywhere; }
+.geo-visibility .gv-cohort-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: var(--md-space-4); }
+.geo-visibility .gv-subcard { padding: var(--md-space-3); border: 1px solid var(--md-border-subtle); border-radius: var(--md-radius-sm); background: var(--md-surface-soft); }
+.geo-visibility .gv-subcard h3 { font-size: var(--md-fs-xs); font-weight: var(--md-weight-semibold); color: var(--md-text-strong); margin: 0 0 var(--md-space-2); }
+.geo-visibility .gv-meta-line { margin-top: var(--md-space-1); font-size: var(--md-fs-xs); color: var(--md-text-muted); }
+.geo-visibility .gv-batch-actions { display: flex; gap: var(--md-space-2); flex-wrap: wrap; }
