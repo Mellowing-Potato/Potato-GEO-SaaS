@@ -18,19 +18,23 @@
 
 ## 记录
 
-**检查器新增豁免时，要用固定测试同时覆盖允许与拒绝的边界。**
-- 验证太弱：`d96302d` 为 `scripts/checks/c3.py` 增加公开仓库地址豁免，未增加对应测试。将旧版检查器载入后，现有 17 项单元测试仍全部通过，不能锁定本次行为变化。
-- 修复：`2c4f7f6` 新增 `RepositoryExemptionTest` 三例并勾选路线图 R8。本轮运行全部 27 项检查器用例通过；在内存载入 `d96302d^` 检查器后，公开地址例失败，同一行其他禁用内容与非豁免内容两例仍通过，证明新测试能锁定原缺陷。
-- Done right: `d96302d` 只移除精确匹配的公开仓库地址后继续检查同一行其他内容。本轮对照验证，新版允许公开地址、仍拒绝同一行其他禁用内容；旧版误报公开地址。整库扫描能发现旧版误报，但不能替代固定边界用例。
-- Seen 2× (2026-11-16, 2026-11-25).
-
-**模型连接发生变化时，排队任务和迟到的目录响应都要核对原有身份。**
-- Done right: `e82a4aa` 在交互任务与定时任务入队时保存不含明文凭据的连接快照，调用前比较工作区、用途、连接版本与指纹；`MagpieRuntimeTest` 以切换来源后零生成请求、下一节停止发送、未知结果不重发作为断言。本轮核对代码和断言，PHP 用例未跑，缺少项目依赖。
-- Done right: `e82a4aa` 的前端同时核对工作区身份和当前请求标识，编辑连接后丢弃迟到目录。本轮独立 JS 测试通过；仅在内存中移除当前请求标识校验后，迟到响应覆盖表单，选项数量断言失败，证明该用例能发现这条边界失效。
-- Done right: `dd03f66` 将同一边界用于网页连接本机模型：授权、建立用途连接和读取目录后均核对请求及工作区身份，保留已有连接与未保存内容，不自动启用模型或发起推理。本轮 `magpie-settings.test.mjs` 通过，包含切换工作区后丢弃迟到授权、迟到连接不再读取目录的断言；PHP 用例未跑，缺少项目依赖。
-- Seen 2× (2026-11-21, 2026-11-26).
-
 **可选浏览器接口不存在时也要走失败提示，不能把未执行的操作报成成功。**
 - 验证太弱：`e666261` 的复制链接处理使用 `await navigator.clipboard?.writeText(value)`，接口不存在时不会抛错，仍将按钮改为“已复制”；新增测试只提供成功的接口，没有覆盖接口缺失。`9042903` 调整源站链接交互时保留了该处理。本轮在 Node VM 执行真实处理器：原有成功用例通过；移除剪贴板接口后，“不得提示已复制”的断言失败，实际没有复制。此为离线复现，真实浏览器未跑。
 - Done right: `e666261` 已有捕获拒绝并提示手动复制的分支；本轮令 `writeText` 拒绝，确认显示手动复制提示且未显示“已复制”。后续需同时固定成功、接口缺失和拒绝三种行为，见路线图 R10；本轮不改业务代码或固定测试。
 - Seen 1× (2026-11-27).
+
+**分页或排序测试构造多条数据时，必须在初始化阶段锚定固定时间基准，不能在循环内调用 now() 计算偏移。**
+- 修完又返工、验证太弱：`ee60778`（PR #35）新增的 `AiVisibilitySourceOverviewTest::createRun()` 在循环中调用 `now()->subSeconds($this->sequence++)`；当循环跨越整秒边界时，相邻两条记录获得相同的 `created_at` 秒级时间戳，导致按 `created_at desc, id desc` 分页顺序反转并偶发失败。
+- 修复：`9ca09ec`（PR #42）在 `setUp()` 初始化固定 `$this->anchorTime = CarbonImmutable::now()->startOfSecond()` 锚定偏移基准，完整保留全部既有断言。
+- 仍存在同类未修项：`tests/Feature/KnowledgePaginationContractTest.php` 第 129 行 `document()` 仍在多页循环中调用 `now()->subSeconds($index)` 并断言精确 ID 顺序，已记录于路线图 R11；本轮未直接修改测试代码。
+- Seen 1× (2026-11-30).
+
+**Python 用 importlib.util.find_spec 探测子模块前必须先确认父包存在，且单测要覆盖缺失可选依赖的纯标准库环境。**
+- 验证太弱：`skill-overlays/yao-geo-explainer-builder/scripts/render_yao_geo_explainer_builder.py` 原先直接调用 `importlib.util.find_spec("fontTools.subset")`；在未安装 `fontTools` 的纯标准库环境中会直接抛出 `ModuleNotFoundError` 中断，未能进入 `review()` 写出 `quality-report.json`。既有 `tests/python/test_explainer_font_subset.py` 在文件顶层直接导入 `fontTools.ttLib.TTFont`，未覆盖缺失 `fontTools` 场景（本轮在无 `fontTools` 的宿主机运行该文件仍在模块导入阶段报错，说明它依赖容器环境运行）。
+- 修复：`9366d59`（PR #41）改为先判断 `importlib.util.find_spec("fontTools") is not None` 再探测 `fontTools.subset`，并在 `tests/python/test_explainer_font_subset.py` 新增 `test_missing_fonttools_falls_back_cleanly_without_import_crash`（通过 `patch.dict(sys.modules, {"fontTools": None})` 锁定降级返回 `{}`）。
+- Seen 1× (2026-11-30).
+
+**并行开发合并到主干后，要同步核对路线图勾选状态与 README 边界描述，防止文档继续宣称“暂未支持”或引导助手重复领单。**
+- 违反约定：`docs/roadmap.md` 规定“每次只领最上面一个未完成的事项，做完在同一个 PR 里把它勾掉”，但 2026-11-29 同日合并的 PR #40（R6）、PR #41（R7）、PR #43（R5）为避让并发冲突均未勾选 `docs/roadmap.md` 对应条目；同时 PR #38（`8a3a0ea`）早先更新的中英文 `README` 仍保留“存在已入库材料时禁止切换模型 / 当前版本暂未提供一键清空”的表述，合并后主干代码与 `README` / 路线图状态不一致。
+- Done right：`8a3a0ea`（PR #38）与 `37e7f35`（PR #39）在移除旧能力时同步收口了 `README.md`、`README.en.md`、`NOTICE`、`browser-extension/NOTICE` 与 `licenses/ported-files.json`，同时原样保留 `v0.1.0`～`v0.1.3` 发行与未验收边界。
+- Seen 1× (2026-11-30).
