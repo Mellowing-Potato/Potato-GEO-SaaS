@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\{KnowledgeBase, KnowledgeChunk, KnowledgeDocument, Project, Tenant, User};
 use App\Support\TenantContext;
+use Carbon\Carbon;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -19,10 +21,12 @@ class KnowledgePaginationContractTest extends TestCase
     private User $user;
     private Project $project;
     private KnowledgeBase $base;
+    private CarbonImmutable $anchorTime;
 
     protected function setUp(): void
     {
         parent::setUp();
+        $this->anchorTime = CarbonImmutable::now()->startOfSecond();
         config(['app.tenant_domain' => 'geo.example.test']);
         $this->tenant = Tenant::create(['name' => '分页测试工作区', 'subdomain' => 'pagination', 'status' => 'active']);
         TenantContext::set($this->tenant);
@@ -36,6 +40,8 @@ class KnowledgePaginationContractTest extends TestCase
 
     protected function tearDown(): void
     {
+        Carbon::setTestNow();
+        CarbonImmutable::setTestNow();
         TenantContext::forget();
         parent::tearDown();
     }
@@ -121,12 +127,31 @@ class KnowledgePaginationContractTest extends TestCase
         $this->getJson($this->chunksUrl($document).'?page=2')->assertNotFound();
     }
 
+    public function test_document_fixture_timestamps_stay_strictly_descending_across_second_boundaries(): void
+    {
+        Carbon::setTestNow($this->anchorTime);
+        $first = $this->document(0);
+
+        // Simulate wall-clock crossing a 1-second boundary between fixture inserts.
+        // Using now()->subSeconds($index) assigns both rows the exact same second and inverts id ordering.
+        Carbon::setTestNow($this->anchorTime->addSecond());
+        $second = $this->document(1);
+
+        $this->assertTrue(
+            $first->fresh()->created_at->gt($second->fresh()->created_at),
+            'Anchored fixture timestamps must remain strictly descending even when the wall clock ticks forward.'
+        );
+
+        $response = $this->getJson($this->documentsUrl().'?page=1')->assertOk();
+        $this->assertSame([$first->id, $second->id], array_column($response->json('data'), 'id'));
+    }
+
     private function document(int $index): KnowledgeDocument
     {
         $document = KnowledgeDocument::create(['tenant_id' => $this->tenant->id, 'knowledge_base_id' => $this->base->id, 'project_id' => $this->project->id,
             'title' => '材料 '.($index + 1), 'source_type' => 'upload', 'mime_type' => 'text/plain', 'status' => 'ready',
             'metadata' => ['extraction' => ['method' => 'text_layer']]]);
-        $document->forceFill(['created_at' => now()->subSeconds($index)])->save();
+        $document->forceFill(['created_at' => $this->anchorTime->subSeconds($index)])->save();
 
         return $document;
     }
