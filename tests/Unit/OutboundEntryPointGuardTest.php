@@ -11,6 +11,8 @@ use App\Services\Outbound\FinalOutboundSecurityPolicy;
 use App\Services\Outbound\SafeOutboundHttpClient;
 use App\Services\Outbound\SecureHttpFactory;
 use App\Services\Outbound\SecurePendingRequest;
+use App\Services\SiteAudit\ClientSiteTechnicalAuditService;
+use App\Services\SiteAudit\LlmsTxtDraftBuilder;
 use Illuminate\Http\Client\Factory as LaravelHttpFactory;
 use Tests\TestCase;
 
@@ -46,6 +48,8 @@ class OutboundEntryPointGuardTest extends TestCase
         // 它一度是全仓库防护最弱的出站口（零地址校验 + 不校验证书 + 自动降明文），
         // 所以尤其要被这两条守着。
         '竞品推荐官网抓取' => SkillExecutionController::class,
+        '客户官网 GEO 技术体检抓取' => ClientSiteTechnicalAuditService::class,
+        '客户官网 llms.txt 公开地址校验' => LlmsTxtDraftBuilder::class,
     ];
 
     public function test_global_http_factory_is_not_replaced(): void

@@ -136,6 +136,18 @@ class AppServiceProvider extends ServiceProvider
                 return Limit::perMinutes($decayMinutes, $max)->by(self::moneyLimitKey($request));
             });
         }
+
+        // GEO-04 客户官网技术体检出站频率保护（零模型费用，但产生受控公网 HTTP GET）。
+        RateLimiter::for('geo-site-audit', function (Request $request) {
+            $limit = self::parseRateLimit(config('geo.rate_limits.site_audit', '30,1'));
+            if ($limit === null) {
+                return Limit::none();
+            }
+
+            [$max, $decayMinutes] = $limit;
+
+            return Limit::perMinutes($decayMinutes, $max)->by(self::moneyLimitKey($request));
+        });
     }
 
     /** 高成本接口的限流名 → config 键（路由里挂的就是这些名）。 */
