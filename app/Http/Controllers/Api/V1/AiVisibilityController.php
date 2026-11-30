@@ -13,6 +13,7 @@ use App\Services\Geo\AiVisibility\AiVisibilityQuestionSetService;
 use App\Services\Geo\AiVisibility\AiVisibilityService;
 use App\Services\Reports\AiVisibilityAnalyticsFilter;
 use App\Services\Reports\AiVisibilityAnalyticsService;
+use App\Services\Reports\AiVisibilitySovCitationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -181,6 +182,39 @@ class AiVisibilityController extends Controller
                 questionSetVersionId: isset($validated['question_set_version_id']) ? (int) $validated['question_set_version_id'] : null,
             ),
             'current_config_preview' => $this->config->currentConfigPreview(),
+        ]);
+    }
+
+    /**
+     * GET /api/v1/visibility/sov-summary — GEO-02 竞品声量（SOV）与高频信源挖掘确定性分析。
+     */
+    public function sovSummary(Request $request, AiVisibilitySovCitationService $sovService): JsonResponse
+    {
+        $this->assertEnabled();
+
+        $validated = $request->validate([
+            'project_id' => ['required', 'integer', 'min:1'],
+            'question_set_id' => ['nullable', 'integer', 'min:1'],
+            'question_set_version_id' => ['nullable', 'integer', 'min:1'],
+            'config_version' => ['nullable', 'string', 'max:120'],
+            'batch_id' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        $project = Project::query()->whereKey($validated['project_id'])->first();
+        if (! $project) {
+            throw ValidationException::withMessages([
+                'project_id' => 'The selected project_id is invalid.',
+            ]);
+        }
+
+        return response()->json([
+            'data' => $sovService->analyze(
+                project: $project,
+                questionSetId: isset($validated['question_set_id']) ? (int) $validated['question_set_id'] : null,
+                questionSetVersionId: isset($validated['question_set_version_id']) ? (int) $validated['question_set_version_id'] : null,
+                configVersion: $validated['config_version'] ?? null,
+                batchId: $validated['batch_id'] ?? null,
+            ),
         ]);
     }
 

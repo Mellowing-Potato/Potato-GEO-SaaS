@@ -218,6 +218,12 @@ final class AiVisibilityResultNormalizer
             if ($rawPublishTime !== null && $rawPublishTime !== '') {
                 $metadata['publish_time_raw'] = $rawPublishTime;
             }
+            if (isset($annotation['start_index'], $annotation['end_index'])
+                && is_int($annotation['start_index'])
+                && is_int($annotation['end_index'])) {
+                $metadata['start_index'] = $annotation['start_index'];
+                $metadata['end_index'] = $annotation['end_index'];
+            }
 
             $sources[] = new AiVisibilitySourceData(
                 sourceType: 'url_citation',
