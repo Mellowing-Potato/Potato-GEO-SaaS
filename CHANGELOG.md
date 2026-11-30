@@ -1,8 +1,8 @@
 # 版本变化
 
-## v0.2.0（发行准备，未发布）— 多引擎 AI 可见性监测、同口径 SOV/信源挖掘、客户周期战报、官网技术体检与知识库代际重建
+## v0.2.0（2026-11-30，已发布）— 多引擎 AI 可见性监测、同口径 SOV/信源挖掘、客户周期战报、官网技术体检与知识库代际重建
 
-目标版本号已更新至 [VERSION](VERSION)（`0.2.0`，尚未打标签发布）；在 `v0.2.0` 四平台正式资产与公开入口验收完成前，线上正式下载入口与 `portable/release-pin.json` 保持已发布的 `v0.1.3`（清单 SHA-256 `eddbb3fc6961ae6660b92e326ad303bbe769c5a8f5afa3fb8bf2816c3d0e5fc5`）：
+已通过 [GitHub Release v0.2.0](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/tag/v0.2.0) 正式发布，对应构建源 `bf0fa771ceb5eccfe365765e84570995848862e1`，统一 `SHA256SUMS` 摘要为 `e0eeb519e613333ebc148987c203c2bb5d1a009552655b79191816bda2dad018`；`v0.1.3`、`v0.1.2`、`v0.1.1` 与 `v0.1.0` 的历史标签与资产保持不变。
 
 - **多引擎 AI 可见性监测一期（BYOK，GEO-01 · PR #49）**：抽象官方联网搜索适配器契约，在保留并兼容既有火山方舟/豆包（`volces`）槽位的基础上，新增**阿里云百炼/通义（`dashscope`）**与 **OpenAI（`openai`）** 官方 Responses `web_search` 适配器；新增多监测连接表与脱敏管理界面，支持多引擎勾选、事务锁每日调用硬上限（含 `reconciliation_required` 未知尝试）、连接变更/停用后排队任务 0 外发终止、独立 `GET /responses/{id}` 未知回执恢复及同问题并排对比视图（明确标注“供应商联网 API 采样，无跨引擎综合评分”）。全部适配器经 `SafeOutboundHttpClient` 与分供应商 HTTPS 主机白名单强隔离并纳入 `OutboundEntryPointGuardTest` 守护。
 - **固定问集、意图分层与可比采样（GEO-07 · PR #42）**：新增不可变问集版本与研究/对比/购买、品牌词/非品牌词分层管理，按 `(question_set_version_id, config_version)` 严格切分同口径分母概览，单列失败、待核对与缺失率，支持发起前预算确认与 CSV/JSON 分母导出（含防公式注入转义）。
@@ -13,9 +13,9 @@
 - **科普解释长文质量契约与早止损（R7 · PR #41）**：统一 4 段结构化生成契约与早期质量止损，补充真实本地 Python 渲染器端到端回归，未放宽既有长度/研究依据门禁，失败产物仍保留供复核。
 - **安全边界修复、退场清理与构建稳定性（PR #35–#39、#47、#50）**：修复跨工作区运营接口、机器令牌缓存、监测配置快照、上传幂等与项目来源统计等缺陷；移除历史 CMS/主题包/公开线索表单/旧 `/workbench` 外壳并同步 `NOTICE` 与 `licenses/ported-files.json`；锁定 Dockerfile `lxml==6.1.3` 修复 Alpine Python 3.14 源码回退构建失败；锚定 `KnowledgePaginationContractTest` 时钟基准消除跨整秒分页抖动（R11）。
 
-**本轮与合并前自动化已跑：** 上述全部 PR（#35–#50）合并前均通过 GitHub Actions 双架构 `Tests`（Linux amd64/arm64 SQLite + PostgreSQL 全量 PHPUnit 与 `npm run test:js`）及 3/3 `Portable Runtime Verification`；本准备 PR 另行运行全部 `scripts/checks` Python 守门单测、隐私及 C1–C3 扫描、`composer audit --locked`、`npm audit --package-lock-only` 与 `git diff --check`（以本 PR 记录为准）。
+**本轮与正式发行 CI 已跑：** 上述全部 PR（#35–#51）合并前均通过 GitHub Actions 双架构 `Tests`（Linux amd64/arm64 SQLite + PostgreSQL 全量 PHPUnit 与 `npm run test:js`）及 3/3 `Portable Runtime Verification`；正式 [发行流 #46419550958](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/46419550958) 的 12 项任务全部通过：双架构完整测试与依赖审计（SQLite 与 PostgreSQL/Redis 隔离套件）、四平台原生组包和冷安装验收、双架构 GHCR 镜像、17 项正式资产上传，以及 macOS/Windows 各两项公开标准安装入口验收（[Mac 全新](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/46419550958/job/141873610481)、[Mac 中断接续](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/46419550958/job/141873610432)、[Windows 全新](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/46419550958/job/141873610451)、[Windows 中断接续](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/46419550958/job/141873610514)）；线上发布的 `SHA256SUMS` 摘要（14 项条目）、纯 7-bit ASCII `get-yanji.ps1`、`get-yanji.sh`、`install-local.sh`、`install-local.ps1` 及 `v0.1.3` 历史资产保留状态已独立下载核对通过；本收尾 PR 另行运行全部 `scripts/checks` Python 守门单测、便携素材单测、`npm run test:js`、隐私及 C1–C3 扫描、`composer audit --locked`、`npm audit --package-lock-only` 与 `git diff --check`。
 
-**未跑 / 待验收：** `v0.2.0` 标签触发的四平台免 Docker 便携包构建、双架构镜像发布与 macOS/Windows 公开标准安装入口验收；真实桌面浏览器手工点击、焦点流转与窄屏视觉走查；火山方舟 / 阿里云百炼 / OpenAI 真实付费联网搜索 API、真实外部向量模型重建与付费 LLM 长文在线调用；客户真实公网官网在线抓取验收；以及历史待验收的 Linux amd64 Docker 完整手工业务流程与未验收第三方发布渠道。
+**未跑 / 待验收：** 真实桌面浏览器手工点击、焦点流转与窄屏视觉走查；特定智能体产品现场交付；火山方舟 / 阿里云百炼 / OpenAI 真实付费联网搜索 API、真实外部向量模型重建与付费 LLM 长文在线调用；客户真实公网官网在线抓取验收；以及历史待验收的 Linux amd64 Docker 完整手工业务流程与未验收第三方发布渠道。
 
 ## v0.1.3（2026-11-27，已发布）— 跨平台同入口无感升级、智能体后台保活与工作台视觉/引导升级
 
