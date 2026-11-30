@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\V1\UrlImportController;
 use App\Http\Controllers\Api\V1\PlatformOperationsController;
 use App\Http\Controllers\Api\V1\PlatformSensitiveWordController;
 use App\Http\Controllers\Api\V1\ProjectController;
+use App\Http\Controllers\Api\V1\ProjectPeriodicReportController;
 use App\Http\Controllers\Api\V1\ProjectSiteAuditController;
 use App\Http\Controllers\Api\V1\PublishingController;
 use App\Http\Controllers\Api\V1\SkillExecutionController;
@@ -204,6 +205,23 @@ Route::prefix('v1')
             ->whereNumber('projectId')
             ->whereNumber('auditId')
             ->where('format', 'markdown|json|jsonld|llms')
+            ->middleware('can:project:view', 'scope:projects:read');
+
+        // ─── GEO-06：一键客户周期战报（基于不可变 monitoring_snapshot，零额外模型调用）───
+        Route::get('projects/{projectId}/periodic-reports', [ProjectPeriodicReportController::class, 'index'])
+            ->whereNumber('projectId')
+            ->middleware('can:project:view', 'scope:projects:read');
+        Route::post('projects/{projectId}/periodic-reports', [ProjectPeriodicReportController::class, 'store'])
+            ->whereNumber('projectId')
+            ->middleware('can:project:create', 'scope:projects:write');
+        Route::get('projects/{projectId}/periodic-reports/{reportId}', [ProjectPeriodicReportController::class, 'show'])
+            ->whereNumber('projectId')
+            ->whereNumber('reportId')
+            ->middleware('can:project:view', 'scope:projects:read');
+        Route::get('projects/{projectId}/periodic-reports/{reportId}/export/{format}', [ProjectPeriodicReportController::class, 'export'])
+            ->whereNumber('projectId')
+            ->whereNumber('reportId')
+            ->whereIn('format', ['html', 'csv', 'json'])
             ->middleware('can:project:view', 'scope:projects:read');
 
         // ─── 项目下的文章 ───

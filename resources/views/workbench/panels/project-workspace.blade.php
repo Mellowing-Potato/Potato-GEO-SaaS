@@ -293,6 +293,120 @@
                             </div>
                         </div>
                     </section>
+                    <section class="md-panel pr-panel" id="projectPeriodicReportSection" aria-labelledby="projectPeriodicReportTitle">
+                        <div class="md-panel-head">
+                            <div class="pr-head-title">
+                                <h2 id="projectPeriodicReportTitle">客户周期战报</h2>
+                                <span class="md-badge md-badge--neutral">不可变快照 · 零模型费</span>
+                            </div>
+                            <button class="md-btn md-btn--secondary md-btn--sm" id="periodicReportReloadButton" type="button">刷新战报</button>
+                        </div>
+                        <div class="md-panel-body pr-body">
+                            <p class="pr-intro">按指定统计周期将本项目已入库的固定问集监测样本、分层回答声量（SOV）、双轨信源榜与真实已公开链接一次性冻结为不可变客户交付快照。全程零模型调用、缺数诚实标「缺数 / 无样本」，重开或重新导出历史战报永不随后续数据漂移。</p>
+                            <form class="pr-form" id="periodicReportForm">
+                                <div class="pr-form-grid">
+                                    <div class="md-field">
+                                        <label class="md-field-label" for="periodicReportStartInput">周期开始日期 <span class="req">*</span></label>
+                                        <input class="md-input md-input--mono" id="periodicReportStartInput" name="period_start" type="date" required>
+                                    </div>
+                                    <div class="md-field">
+                                        <label class="md-field-label" for="periodicReportEndInput">周期结束日期 <span class="req">*</span></label>
+                                        <input class="md-input md-input--mono" id="periodicReportEndInput" name="period_end" type="date" required>
+                                    </div>
+                                    <div class="md-field pr-field-wide">
+                                        <label class="md-field-label" for="periodicReportTitleInput">战报标题（选填）</label>
+                                        <input class="md-input" id="periodicReportTitleInput" name="title" type="text" maxlength="200" autocomplete="off" placeholder="留空自动按「品牌 + 周期范围」生成标题">
+                                    </div>
+                                </div>
+                                <div class="pr-form-grid">
+                                    <div class="md-field">
+                                        <label class="md-field-label" for="periodicReportCohortSelect">固定问集同口径切片（选填）</label>
+                                        <select class="md-input" id="periodicReportCohortSelect" name="cohort_key">
+                                            <option value="">自动识别本周期唯一同口径切片（无样本标监测缺数）</option>
+                                        </select>
+                                    </div>
+                                    <div class="md-field">
+                                        <label class="md-field-label" for="periodicReportBaselineSelect">同口径上期对比战报（选填）</label>
+                                        <select class="md-input" id="periodicReportBaselineSelect" name="baseline_report_id">
+                                            <option value="">不对比上期（仅展示当期冻结数据）</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="pr-notes-grid">
+                                    <div class="md-field">
+                                        <label class="md-field-label" for="periodicReportSummaryInput">本期行动总结（选填）</label>
+                                        <textarea class="md-textarea" id="periodicReportSummaryInput" name="notes_summary" rows="2" maxlength="5000" placeholder="总结本周期完成的资料完善、内容生产与官网修复动作（不编造因果结论）"></textarea>
+                                    </div>
+                                    <div class="md-field">
+                                        <label class="md-field-label" for="periodicReportNextActionsInput">下期行动计划（选填）</label>
+                                        <textarea class="md-textarea" id="periodicReportNextActionsInput" name="notes_next_actions" rows="2" maxlength="5000" placeholder="规划下一周期拟补充的事实材料、待审文章或固定问集复测安排"></textarea>
+                                    </div>
+                                </div>
+                                <details class="pj-more-fields pr-limit-details" id="periodicReportLimitationsDetails">
+                                    <summary class="pj-more-summary">
+                                        <span class="pj-more-title">局限与外部环境补充说明（选填）</span>
+                                        <span class="pj-more-hint">记录行业事件、客户改版窗口或样本局限，随 HTML / JSON 同步冻结导出</span>
+                                    </summary>
+                                    <div class="pj-more-body pr-limit-body">
+                                        <label class="md-field-label" for="periodicReportLimitationsInput">局限补充备注</label>
+                                        <textarea class="md-textarea" id="periodicReportLimitationsInput" name="notes_limitations" rows="2" maxlength="5000" placeholder="例如：本周期客户官网处于域名切换期，部分历史页面尚未完成 301 对齐"></textarea>
+                                    </div>
+                                </details>
+                                <div class="md-formfoot">
+                                    <button class="md-btn md-btn--primary" id="periodicReportSubmitButton" type="submit">冻结快照并生成战报</button>
+                                    <p class="md-status" id="periodicReportMessage" role="status" aria-live="polite"></p>
+                                </div>
+                            </form>
+
+                            <div class="pr-history-block" id="periodicReportHistoryWrap" hidden>
+                                <div class="md-history">
+                                    <div class="md-history-head">本项目历史冻结战报</div>
+                                    <div id="periodicReportHistoryList"></div>
+                                </div>
+                            </div>
+
+                            <div class="md-empty md-empty--sm" id="periodicReportEmptyState">
+                                <div class="md-empty-title">当前项目还没有客户周期战报快照</div>
+                                <p>选择统计起止日期即可一键冻结当前证据快照，支持私密鉴权导出单文件 HTML 战报与 CSV / JSON 明细。</p>
+                            </div>
+
+                            <div class="pr-result" id="periodicReportResultWrap" hidden>
+                                <div class="pr-result-toolbar">
+                                    <div class="pr-result-summary" id="periodicReportSummaryBar"></div>
+                                    <div class="pr-result-actions">
+                                        <button class="md-btn md-btn--primary md-btn--sm" id="periodicReportExportHtmlButton" type="button">导出 HTML 战报</button>
+                                        <button class="md-btn md-btn--secondary md-btn--sm" id="periodicReportExportCsvButton" type="button">导出 CSV 明细</button>
+                                        <button class="md-btn md-btn--ghost md-btn--sm" id="periodicReportExportJsonButton" type="button">导出 JSON 快照</button>
+                                    </div>
+                                </div>
+                                <p class="md-status" id="periodicReportExportMessage" role="status" aria-live="polite"></p>
+
+                                <div class="md-note" id="periodicReportDisclaimers"></div>
+                                <div class="pr-kpi-grid" id="periodicReportKpiGrid"></div>
+
+                                <section class="pr-module" id="periodicReportComparisonModule" aria-labelledby="periodicReportCompTitle">
+                                    <h3 class="pr-module-title" id="periodicReportCompTitle">① 同口径跨期变化守卫</h3>
+                                    <div id="periodicReportComparisonBox"></div>
+                                </section>
+
+                                <section class="pr-module" id="periodicReportSovModule" aria-labelledby="periodicReportSovTitle">
+                                    <h3 class="pr-module-title" id="periodicReportSovTitle">② 分层样本回答声量（SOV · 非市场份额）与高频信源双榜</h3>
+                                    <div class="pr-split-grid" id="periodicReportSovWrap"></div>
+                                    <div class="pr-split-grid" id="periodicReportCitationsWrap"></div>
+                                </section>
+
+                                <section class="pr-module" id="periodicReportWorkModule" aria-labelledby="periodicReportWorkTitle">
+                                    <h3 class="pr-module-title" id="periodicReportWorkTitle">③ 本期已完成工作（严格区分真实已公开链接与草稿/未公开）</h3>
+                                    <div id="periodicReportWorkWrap"></div>
+                                </section>
+
+                                <section class="pr-module" id="periodicReportNotesModule" aria-labelledby="periodicReportNotesTitle">
+                                    <h3 class="pr-module-title" id="periodicReportNotesTitle">④ 行动总结、局限说明与下期计划</h3>
+                                    <div class="pr-notes-preview" id="periodicReportNotesWrap"></div>
+                                </section>
+                            </div>
+                        </div>
+                    </section>
                     <section class="md-panel" aria-labelledby="projectHomeActivityTitle">
                         <div class="md-panel-head"><h2 id="projectHomeActivityTitle">最近动态</h2><a class="md-link" href="#asset">全部报告与文章 →</a></div>
                         <ol class="timeline" id="projectHomeActivity" hidden></ol>

@@ -53,6 +53,7 @@
             <file>tests/Feature/ReportAssetFlowTest.php</file>
             <file>tests/Feature/ProjectDeleteKeepsCallLogsTest.php</file>
             <file>tests/Feature/ClientSiteTechnicalAuditTest.php</file>
+            <file>tests/Feature/ClientPeriodicReportTest.php</file>
         </testsuite>
     </testsuites>
     <source><include><directory>app</directory></include></source>
