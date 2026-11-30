@@ -162,6 +162,137 @@
                         <div class="md-empty" id="projectHomeQueueEmpty" hidden><div class="md-empty-title">现在没有需要你处理的事</div><p>新的审核、被拦下的文章和该执行的技能会出现在这里。</p></div>
                         <div class="project-home-foot"><button class="md-link" id="projectHomeQueueToggle" type="button" hidden></button></div>
                     </section>
+                    <section class="md-panel sa-panel" id="projectSiteAuditSection" aria-labelledby="projectSiteAuditTitle">
+                        <div class="md-panel-head">
+                            <div class="sa-head-title">
+                                <h2 id="projectSiteAuditTitle">官网 GEO 技术体检</h2>
+                                <span class="md-badge md-badge--neutral">只读诊断 · 零模型费</span>
+                            </div>
+                            <button class="md-btn md-btn--secondary md-btn--sm" id="siteAuditReloadButton" type="button">刷新记录</button>
+                        </div>
+                        <div class="md-panel-body sa-body">
+                            <p class="sa-intro">输入客户现有官网公开 URL，确定性核验可抓取性、索引指令、机器人路径规则与 JSON-LD 一致性。全程只读不改站、不执行第三方脚本、不消耗模型额度。</p>
+                            <form class="sa-form" id="siteAuditForm">
+                                <div class="sa-url-row">
+                                    <div class="md-field sa-url-field">
+                                        <label class="md-field-label" for="siteAuditUrlInput">目标公开页面 URL</label>
+                                        <input class="md-input md-input--mono" id="siteAuditUrlInput" name="url" type="text" inputmode="url" maxlength="2000" autocomplete="off" placeholder="https://example.com/products">
+                                    </div>
+                                    <div class="sa-submit-slot">
+                                        <button class="md-btn md-btn--primary" id="siteAuditSubmitButton" type="submit">一键只读体检</button>
+                                    </div>
+                                </div>
+                                <details class="pj-more-fields sa-sameas-details" id="siteAuditSameAsDetails">
+                                    <summary class="pj-more-summary">
+                                        <span class="pj-more-title">已确认的官方外部主页（选填 · 用于生成 JSON-LD sameAs）</span>
+                                        <span class="pj-more-hint">每行一条公开 http(s) 链接；不填则安全省略，绝不自动编造</span>
+                                    </summary>
+                                    <div class="pj-more-body sa-sameas-body">
+                                        <label class="md-field-label" for="siteAuditSameAsInput">官方主页链接列表</label>
+                                        <textarea class="md-textarea md-input--mono" id="siteAuditSameAsInput" rows="2" placeholder="https://github.com/example-org"></textarea>
+                                    </div>
+                                </details>
+                                <p class="md-status" id="siteAuditMessage" role="status" aria-live="polite"></p>
+                            </form>
+
+                            <div class="sa-history-block" id="siteAuditHistoryWrap" hidden>
+                                <div class="md-history">
+                                    <div class="md-history-head">本项目历史体检快照</div>
+                                    <div id="siteAuditHistoryList"></div>
+                                </div>
+                            </div>
+
+                            <div class="md-empty md-empty--sm" id="siteAuditEmptyState">
+                                <div class="md-empty-title">当前项目还没有官网技术体检快照</div>
+                                <p>填入客户官网首页或核心落地页地址，即可生成可导出的只读技术诊断与修复代码片段。</p>
+                            </div>
+
+                            <div class="sa-result" id="siteAuditResultWrap" hidden>
+                                <div class="sa-result-toolbar">
+                                    <div class="sa-result-summary" id="siteAuditSummaryBar"></div>
+                                    <div class="sa-result-actions">
+                                        <button class="md-btn md-btn--secondary md-btn--sm" id="siteAuditExportMdButton" type="button">导出 Markdown 报告</button>
+                                        <button class="md-btn md-btn--ghost md-btn--sm" id="siteAuditExportJsonButton" type="button">导出 JSON 快照</button>
+                                    </div>
+                                </div>
+
+                                <section class="sa-module" id="siteAuditCrawlModule" aria-labelledby="siteAuditMod1Title">
+                                    <h3 class="sa-module-title" id="siteAuditMod1Title">① 可抓取与索引事实</h3>
+                                    <div class="md-note" id="siteAuditCrawlDisclaimer"></div>
+                                    <div class="sa-kv-grid" id="siteAuditCrawlFacts"></div>
+                                    <div class="sa-evidence" id="siteAuditCrawlEvidence"></div>
+                                </section>
+
+                                <section class="sa-module" id="siteAuditRobotsModule" aria-labelledby="siteAuditMod2Title">
+                                    <h3 class="sa-module-title" id="siteAuditMod2Title">② robots.txt 机器人精确路径诊断（RFC 9309 最长路径匹配）</h3>
+                                    <div class="md-note" id="siteAuditRobotsNotice"></div>
+                                    <div class="sa-bots-split">
+                                        <div class="sa-bot-tier">
+                                            <div class="sa-tier-head">
+                                                <h4>搜索检索爬虫</h4>
+                                                <span class="md-badge md-badge--primary">决定搜索收录与回答引用</span>
+                                            </div>
+                                            <div class="md-tablewrap" id="siteAuditSearchBotsTable"></div>
+                                        </div>
+                                        <div class="sa-bot-tier">
+                                            <div class="sa-tier-head">
+                                                <h4>模型训练爬虫</h4>
+                                                <span class="md-badge md-badge--neutral">控制训练语料 · 与搜索可见性独立</span>
+                                            </div>
+                                            <div class="md-tablewrap" id="siteAuditTrainingBotsTable"></div>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <section class="sa-module" id="siteAuditJsonLdModule" aria-labelledby="siteAuditMod3Title">
+                                    <h3 class="sa-module-title" id="siteAuditMod3Title">③ JSON-LD 结构化数据与页面可见事实一致性</h3>
+                                    <div id="siteAuditJsonLdFindings"></div>
+                                    <div class="sa-snippet-box" id="siteAuditSnippetWrap" hidden>
+                                        <div class="sa-snippet-head">
+                                            <div>
+                                                <h4>建议部署的 JSON-LD 修复代码片段</h4>
+                                                <p class="sa-hint" id="siteAuditSnippetNotice"></p>
+                                            </div>
+                                            <div class="sa-snippet-actions">
+                                                <button class="md-btn md-btn--secondary md-btn--sm" id="siteAuditCopyJsonLdButton" type="button">复制代码片段</button>
+                                                <button class="md-btn md-btn--secondary md-btn--sm" id="siteAuditDownloadJsonLdButton" type="button">下载片段文件</button>
+                                            </div>
+                                        </div>
+                                        <p class="md-status" id="siteAuditCopyJsonLdStatus" role="status" aria-live="polite"></p>
+                                        <pre class="sa-codeblock"><code id="siteAuditJsonLdCode"></code></pre>
+                                    </div>
+                                </section>
+
+                                <section class="sa-module" id="siteAuditLlmsModule" aria-labelledby="siteAuditMod4Title">
+                                    <div class="sa-tier-head">
+                                        <h3 class="sa-module-title" id="siteAuditMod4Title">④ 可选实验交付：llms.txt 公开页面导航草案</h3>
+                                        <span class="md-badge md-badge--neutral">可选信息整理实验交付 · 不计入评分</span>
+                                    </div>
+                                    <div class="md-note" id="siteAuditLlmsNotice">可选信息整理实验交付：llms.txt 不作为硬性评分项，不宣称可提升排名或收录。系统绝不会自动读取私有知识库内容，仅根据您下方显式确认的公开 URL 生成预览。</div>
+                                    <form class="sa-llms-form" id="siteAuditLlmsForm">
+                                        <div class="md-field">
+                                            <div class="sa-llms-label-row">
+                                                <label class="md-field-label" for="siteAuditLlmsEntriesInput">已公开的关键页面列表（每行格式：URL | 标题 | 简述 | 分组）</label>
+                                                <button class="md-btn md-btn--ghost md-btn--sm" id="siteAuditFillAuditedUrlButton" type="button">填入本次体检公开页</button>
+                                            </div>
+                                            <textarea class="md-textarea md-input--mono" id="siteAuditLlmsEntriesInput" rows="3" placeholder="https://example.com/ | 官网首页 | 核心产品与服务概览 | 核心公开页面"></textarea>
+                                        </div>
+                                        <label class="sa-checkbox-row" for="siteAuditLlmsConfirmPublic">
+                                            <input id="siteAuditLlmsConfirmPublic" type="checkbox">
+                                            <span>我确认以上链接均为公网可访问的已公开页面，不含内部知识库或私有未公开资料</span>
+                                        </label>
+                                        <div class="md-formfoot">
+                                            <button class="md-btn md-btn--secondary md-btn--sm" id="siteAuditGenerateLlmsButton" type="submit">生成 llms.txt 预览</button>
+                                            <button class="md-btn md-btn--secondary md-btn--sm" id="siteAuditCopyLlmsButton" type="button" hidden>复制 llms.txt</button>
+                                            <button class="md-btn md-btn--secondary md-btn--sm" id="siteAuditDownloadLlmsButton" type="button" hidden>下载 llms.txt</button>
+                                            <p class="md-status" id="siteAuditLlmsMessage" role="status" aria-live="polite"></p>
+                                        </div>
+                                    </form>
+                                    <pre class="sa-codeblock" id="siteAuditLlmsPreviewWrap" hidden><code id="siteAuditLlmsPreviewCode"></code></pre>
+                                </section>
+                            </div>
+                        </div>
+                    </section>
                     <section class="md-panel" aria-labelledby="projectHomeActivityTitle">
                         <div class="md-panel-head"><h2 id="projectHomeActivityTitle">最近动态</h2><a class="md-link" href="#asset">全部报告与文章 →</a></div>
                         <ol class="timeline" id="projectHomeActivity" hidden></ol>
