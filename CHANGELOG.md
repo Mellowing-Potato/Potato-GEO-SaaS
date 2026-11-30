@@ -1,5 +1,22 @@
 # 版本变化
 
+## v0.2.0（发行准备，未发布）— 多引擎 AI 可见性监测、同口径 SOV/信源挖掘、客户周期战报、官网技术体检与知识库代际重建
+
+目标版本号已更新至 [VERSION](VERSION)（`0.2.0`，尚未打标签发布）；在 `v0.2.0` 四平台正式资产与公开入口验收完成前，线上正式下载入口与 `portable/release-pin.json` 保持已发布的 `v0.1.3`（清单 SHA-256 `eddbb3fc6961ae6660b92e326ad303bbe769c5a8f5afa3fb8bf2816c3d0e5fc5`）：
+
+- **多引擎 AI 可见性监测一期（BYOK，GEO-01 · PR #49）**：抽象官方联网搜索适配器契约，在保留并兼容既有火山方舟/豆包（`volces`）槽位的基础上，新增**阿里云百炼/通义（`dashscope`）**与 **OpenAI（`openai`）** 官方 Responses `web_search` 适配器；新增多监测连接表与脱敏管理界面，支持多引擎勾选、事务锁每日调用硬上限（含 `reconciliation_required` 未知尝试）、连接变更/停用后排队任务 0 外发终止、独立 `GET /responses/{id}` 未知回执恢复及同问题并排对比视图（明确标注“供应商联网 API 采样，无跨引擎综合评分”）。全部适配器经 `SafeOutboundHttpClient` 与分供应商 HTTPS 主机白名单强隔离并纳入 `OutboundEntryPointGuardTest` 守护。
+- **固定问集、意图分层与可比采样（GEO-07 · PR #42）**：新增不可变问集版本与研究/对比/购买、品牌词/非品牌词分层管理，按 `(question_set_version_id, config_version)` 严格切分同口径分母概览，单列失败、待核对与缺失率，支持发起前预算确认与 CSV/JSON 分母导出（含防公式注入转义）。
+- **竞品声量（SOV）与高频信源挖掘（GEO-02 · PR #45）**：基于本项目已入库回答与来源做零额外模型费的确定性统计；支持人工确认品牌/竞品别名与官方独立域名，严格区分「检索参考（`retrieval_sources`）」与「可对齐正文引用（`answer_citations`）」，零样本标“无样本”不伪装 `0%` 市占率，附可回溯原文证据与机会清单。
+- **一键客户周期战报（GEO-06 · PR #48）**：在项目工作台新增不可变周期战报快照（模型层 `updating()` 禁止原地篡改），确定性聚合当期同口径监测指标、已完成技能、官网体检与真实已公开链接（草稿单列绝不冒充已发布），支持同口径跨期对比守卫与私有鉴权单文件 HTML（严格 CSP `script-src 'none'` 与全量转义）/ 防公式注入 CSV / JSON 导出（0 次额外模型调用）。
+- **轻量客户官网 GEO 技术体检（GEO-04 · PR #46）**：基于 `SafeOutboundHttpClient` 与只读抓取能力，提供单 URL 及同源 `robots.txt` / `sitemap` 确定性诊断，按 RFC 9309 最长路径区分搜索检索爬虫与模型训练爬虫规则、核验 `noindex`/canonical 与 JSON-LD 页面可见事实一致性，支持导出修复代码片段、Markdown/JSON 诊断及可选实验交付 `llms.txt` 草案（不建站、不自动改客户官网、零模型费）。
+- **知识库代际影子重建与一键清空（R5 · PR #43 / R6 · PR #40）**：更换 1024 维向量模型时可保留全部已有材料并启动后台代际影子重建（支持 SQLite JSON 与 PostgreSQL `pgvector`），切换完成前继续使用原模型与原代际检索、未知结果暂停不重发、全部就绪后原子切换；新增带 `knowledge_purge_epoch` 屏障与 HMAC 二次确认的工作区级知识材料一键清空（仅清空当前工作区材料，保留项目、文章、模型 Key 与用量记录）。
+- **科普解释长文质量契约与早止损（R7 · PR #41）**：统一 4 段结构化生成契约与早期质量止损，补充真实本地 Python 渲染器端到端回归，未放宽既有长度/研究依据门禁，失败产物仍保留供复核。
+- **安全边界修复、退场清理与构建稳定性（PR #35–#39、#47、#50）**：修复跨工作区运营接口、机器令牌缓存、监测配置快照、上传幂等与项目来源统计等缺陷；移除历史 CMS/主题包/公开线索表单/旧 `/workbench` 外壳并同步 `NOTICE` 与 `licenses/ported-files.json`；锁定 Dockerfile `lxml==6.1.3` 修复 Alpine Python 3.14 源码回退构建失败；锚定 `KnowledgePaginationContractTest` 时钟基准消除跨整秒分页抖动（R11）。
+
+**本轮与合并前自动化已跑：** 上述全部 PR（#35–#50）合并前均通过 GitHub Actions 双架构 `Tests`（Linux amd64/arm64 SQLite + PostgreSQL 全量 PHPUnit 与 `npm run test:js`）及 3/3 `Portable Runtime Verification`；本准备 PR 另行运行全部 `scripts/checks` Python 守门单测、隐私及 C1–C3 扫描、`composer audit --locked`、`npm audit --package-lock-only` 与 `git diff --check`（以本 PR 记录为准）。
+
+**未跑 / 待验收：** `v0.2.0` 标签触发的四平台免 Docker 便携包构建、双架构镜像发布与 macOS/Windows 公开标准安装入口验收；真实桌面浏览器手工点击、焦点流转与窄屏视觉走查；火山方舟 / 阿里云百炼 / OpenAI 真实付费联网搜索 API、真实外部向量模型重建与付费 LLM 长文在线调用；客户真实公网官网在线抓取验收；以及历史待验收的 Linux amd64 Docker 完整手工业务流程与未验收第三方发布渠道。
+
 ## v0.1.3（2026-11-27，已发布）— 跨平台同入口无感升级、智能体后台保活与工作台视觉/引导升级
 
 已通过 [GitHub Release v0.1.3](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/tag/v0.1.3) 正式发布，对应构建源 `a9d84db7ca30c3201bc9dd872d9b70f551972866`，统一 `SHA256SUMS` 摘要为 `eddbb3fc6961ae6660b92e326ad303bbe769c5a8f5afa3fb8bf2816c3d0e5fc5`；`v0.1.2`、`v0.1.1` 与 `v0.1.0` 的历史标签与资产保持不变。
