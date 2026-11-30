@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AiVisibilityConnectionController;
 use App\Http\Controllers\Api\V1\AiVisibilityController;
 use App\Http\Controllers\Api\V1\AiVisibilityEntityConfigController;
 use App\Http\Controllers\Api\V1\AiVisibilityQuestionSetController;
@@ -382,9 +383,23 @@ Route::prefix('v1')
         Route::get('analytics/channel-beacon-health', [AnalyticsController::class, 'channelBeaconHealth'])
             ->middleware('can:analytics:view', 'scope:analytics:read');
 
-        // ─── AI 可见性监测（批次二 · 单 3–单 6）───
-        // POST 花真钱（豆包直连）：can:project:create 与 skills/execute 同口径。
+        // ─── AI 可见性监测（批次二 · 单 3–单 6 + GEO-01 多引擎监测连接与并排对比）───
+        // POST 花真钱：can:project:create 与 skills/execute 同口径；连接凭据写/测仅限管理员 can:team:manage。
         // 全部端点在控制器内受 geo.visibility_panel_enabled 门控（默认 false，404）。
+        Route::get('visibility/connections', [AiVisibilityConnectionController::class, 'index'])
+            ->middleware('can:project:view', 'scope:projects:read');
+        Route::post('visibility/connections', [AiVisibilityConnectionController::class, 'store'])
+            ->middleware('can:team:manage');
+        Route::patch('visibility/connections/{connectionId}', [AiVisibilityConnectionController::class, 'update'])
+            ->whereNumber('connectionId')
+            ->middleware('can:team:manage');
+        Route::delete('visibility/connections/{connectionId}', [AiVisibilityConnectionController::class, 'destroy'])
+            ->whereNumber('connectionId')
+            ->middleware('can:team:manage');
+        Route::post('visibility/connections/{connectionId}/test', [AiVisibilityConnectionController::class, 'test'])
+            ->where('connectionId', '[A-Za-z0-9:_-]+')
+            ->middleware('can:team:manage', 'throttle:10,1');
+
         Route::post('visibility/runs', [AiVisibilityController::class, 'store'])
             ->middleware('can:project:create', 'scope:projects:write');
 
@@ -417,6 +432,8 @@ Route::prefix('v1')
         Route::match(['put', 'patch'], 'visibility/entity-config', [AiVisibilityEntityConfigController::class, 'update'])
             ->middleware('can:project:create', 'scope:projects:write');
         Route::get('visibility/sov-summary', [AiVisibilityController::class, 'sovSummary'])
+            ->middleware('can:project:view', 'scope:projects:read');
+        Route::get('visibility/comparison', [AiVisibilityController::class, 'comparison'])
             ->middleware('can:project:view', 'scope:projects:read');
         Route::get('visibility/batches/{batchId}/export/{format?}', [AiVisibilityController::class, 'exportBatch'])
             ->where('batchId', '[A-Za-z0-9_-]+')

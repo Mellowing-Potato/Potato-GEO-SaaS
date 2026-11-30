@@ -39,7 +39,7 @@ final class AiStructuredOutputHealthCheck
         }
 
         $answerCitationsPresent = $answerPresent
-            && preg_match('/\[\d+\]/u', (string) $result->answerText) === 1;
+            && ($result->answerCitations !== [] || preg_match('/\[\d+\]/u', (string) $result->answerText) === 1);
         if ($sourceCount > 0 && ! $answerCitationsPresent) {
             // 这是可见性监测结果的一部分，不把已完成运行判失败；但必须明确记录，
             // 避免把上游返回的检索参考误称为正文已经采用的引注。

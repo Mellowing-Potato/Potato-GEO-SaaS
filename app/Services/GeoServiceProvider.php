@@ -75,6 +75,13 @@ class GeoServiceProvider extends ServiceProvider
                 $app->make(\App\Services\Geo\AiVisibility\AiVisibilityConfigurationResolver::class)->allowedHosts(),
             ));
 
+        $this->app->bind(\App\Services\Geo\AiVisibility\VolcesArkVisibilityAdapter::class,
+            fn ($app) => $app->make(\App\Services\Geo\AiVisibility\VisibilityAdapterRegistry::class)->get('volces'));
+        $this->app->bind(\App\Services\Geo\AiVisibility\DashScopeResponsesVisibilityAdapter::class,
+            fn ($app) => $app->make(\App\Services\Geo\AiVisibility\VisibilityAdapterRegistry::class)->get('dashscope'));
+        $this->app->bind(\App\Services\Geo\AiVisibility\OpenAiResponsesVisibilityAdapter::class,
+            fn ($app) => $app->make(\App\Services\Geo\AiVisibility\VisibilityAdapterRegistry::class)->get('openai'));
+
         // Mock is explicit test behavior; a missing workspace Key is a configuration error.
         $this->app->singleton(AiProvider::class, function () {
             if ($this->app->environment('testing') || (bool) config('geo.test_mock_ai', false)) {

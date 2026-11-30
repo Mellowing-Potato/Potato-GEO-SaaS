@@ -9,10 +9,12 @@ use App\Models\AiVisibilityRun;
 use App\Models\Project;
 use App\Models\SkillExecution;
 use App\Services\Geo\AiVisibility\AiVisibilityConfigurationResolver;
+use App\Services\Geo\AiVisibility\AiVisibilityConnectionService;
 use App\Services\Geo\AiVisibility\AiVisibilityQuestionSetService;
 use App\Services\Geo\AiVisibility\AiVisibilityService;
 use App\Services\Reports\AiVisibilityAnalyticsFilter;
 use App\Services\Reports\AiVisibilityAnalyticsService;
+use App\Services\Reports\AiVisibilityComparisonService;
 use App\Services\Reports\AiVisibilitySovCitationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -38,16 +40,17 @@ class AiVisibilityController extends Controller
         private readonly AiVisibilityAnalyticsService $analytics,
         private readonly AiVisibilityAnalyticsFilter $filter,
         private readonly AiVisibilityConfigurationResolver $config,
+        private readonly AiVisibilityConnectionService $connections,
     ) {}
 
     /**
-     * POST /api/v1/visibility/runs — 发起一轮监测（自由提问或 GEO-07 固定问集可比采样）。
+     * POST /api/v1/visibility/runs — 发起一轮监测（自由提问或 GEO-07 固定问集可比采样，支持多引擎）。
      */
     public function store(Request $request): JsonResponse
     {
         $this->assertEnabled();
 
-        if (! $this->config->connection()) {
+        if (! $this->config->hasAnyActiveConnection()) {
             throw ValidationException::withMessages(['configuration' => '未配置豆包监测，请先在设置中填写模型配置。']);
         }
 
@@ -63,11 +66,14 @@ class AiVisibilityController extends Controller
         }
 
         $maxQuestions = $this->config->maxQuestions();
+        $maxEngines = $this->config->maxEnginesPerBatch();
 
         $validated = $request->validate([
             'project_id' => ['required', 'integer', 'min:1'],
             'questions' => ['required', 'array', 'min:1', 'max:'.$maxQuestions],
             'questions.*' => ['required', 'string', 'max:500'],
+            'connection_ids' => ['nullable', 'array', 'min:1', 'max:'.$maxEngines],
+            'connection_ids.*' => ['required', 'regex:/^(?:legacy(?::visibility)?|(?:conn:)?[1-9]\d*)$/'],
         ]);
 
         $project = Project::query()->whereKey($validated['project_id'])->first();
@@ -95,10 +101,12 @@ class AiVisibilityController extends Controller
             userId: (int) $request->user()->id,
             projectId: (int) $project->id,
             questions: $questions,
+            connectionIds: $validated['connection_ids'] ?? null,
         );
 
         Log::info('AiVisibility: batch created.', [
             'batch_id' => $created['batch_id'],
+            'comparison_group_id' => $created['comparison_group_id'],
             'runs' => count($created['runs']),
             'project_id' => $project->id,
             'user_id' => $request->user()->id,
@@ -107,6 +115,7 @@ class AiVisibilityController extends Controller
         return response()->json([
             'message' => '已提交，监测在后台执行（单问题约 1 分钟）。请轮询 runs 接口获取进度。',
             'batch_id' => $created['batch_id'],
+            'comparison_group_id' => $created['comparison_group_id'],
             'question_count' => count($created['runs']),
             'runs' => array_map(
                 fn (AiVisibilityRun $run): array => $this->runSummary($run),
@@ -131,7 +140,7 @@ class AiVisibilityController extends Controller
                 ->get();
 
             return response()->json([
-                'configured' => $this->config->connection() !== null,
+                'configured' => $this->config->hasAnyActiveConnection(),
                 'data' => $runs->map(fn (AiVisibilityRun $run) => $this->runSummary($run))->values(),
                 'batches' => $this->analytics->batchSummaries($runs),
             ]);
@@ -140,7 +149,7 @@ class AiVisibilityController extends Controller
         $page = $this->filter->apply($request)->paginate(min(50, max(10, (int) $request->query('per_page', 20))));
 
         return response()->json([
-            'configured' => $this->config->connection() !== null,
+            'configured' => $this->config->hasAnyActiveConnection(),
             'data' => collect($page->items())
                 ->map(fn (AiVisibilityRun $run) => $this->runSummary($run))
                 ->values()
@@ -213,6 +222,37 @@ class AiVisibilityController extends Controller
                 questionSetId: isset($validated['question_set_id']) ? (int) $validated['question_set_id'] : null,
                 questionSetVersionId: isset($validated['question_set_version_id']) ? (int) $validated['question_set_version_id'] : null,
                 configVersion: $validated['config_version'] ?? null,
+                batchId: $validated['batch_id'] ?? null,
+            ),
+        ]);
+    }
+
+    /**
+     * GET /api/v1/visibility/comparison — GEO-01 同问题多引擎并排对比（无跨引擎综合评分）。
+     */
+    public function comparison(Request $request, AiVisibilityComparisonService $comparisonService): JsonResponse
+    {
+        $this->assertEnabled();
+
+        $validated = $request->validate([
+            'project_id' => ['required', 'integer', 'min:1'],
+            'comparison_group_id' => ['nullable', 'string', 'max:120'],
+            'question_set_version_id' => ['nullable', 'integer', 'min:1'],
+            'batch_id' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        $project = Project::query()->whereKey($validated['project_id'])->first();
+        if (! $project) {
+            throw ValidationException::withMessages([
+                'project_id' => 'The selected project_id is invalid.',
+            ]);
+        }
+
+        return response()->json([
+            'data' => $comparisonService->compare(
+                project: $project,
+                comparisonGroupId: $validated['comparison_group_id'] ?? null,
+                questionSetVersionId: isset($validated['question_set_version_id']) ? (int) $validated['question_set_version_id'] : null,
                 batchId: $validated['batch_id'] ?? null,
             ),
         ]);
@@ -385,14 +425,17 @@ class AiVisibilityController extends Controller
     {
         $maxCohortQuestions = $this->config->maxCohortQuestions();
         $maxSampleCount = $this->config->maxSampleCount();
+        $maxEngines = $this->config->maxEnginesPerBatch();
 
         $validated = $request->validate([
             'project_id' => ['required', 'integer', 'min:1'],
             'question_set_id' => ['nullable', 'integer', 'min:1'],
             'question_set_version_id' => ['required_without:question_set_id', 'nullable', 'integer', 'min:1'],
             'sample_count' => ['nullable', 'integer', 'min:1', 'max:'.$maxSampleCount],
+            'connection_ids' => ['nullable', 'array', 'min:1', 'max:'.$maxEngines],
+            'connection_ids.*' => ['required', 'regex:/^(?:legacy(?::visibility)?|(?:conn:)?[1-9]\d*)$/'],
             'budget_confirmed' => ['required', 'accepted'],
-            'budget_max_runs' => ['required', 'integer', 'min:1', 'max:'.($maxCohortQuestions * $maxSampleCount)],
+            'budget_max_runs' => ['required', 'integer', 'min:1', 'max:'.($maxCohortQuestions * $maxEngines * $maxSampleCount)],
         ]);
 
         $project = Project::query()->whereKey($validated['project_id'])->first();
@@ -410,8 +453,14 @@ class AiVisibilityController extends Controller
             ]);
         }
 
+        $plans = $this->connections->resolveDispatchPlans(
+            tenantId: (int) $project->tenant_id,
+            rawConnectionIds: $validated['connection_ids'] ?? null,
+            cohortLocale: $version->locale,
+        );
+        $engineCount = count($plans);
         $sampleCount = (int) ($validated['sample_count'] ?? AiVisibilityQuestionSet::DEFAULT_SAMPLE_COUNT);
-        $plannedTotalRuns = $questionCount * $sampleCount;
+        $plannedTotalRuns = $questionCount * $engineCount * $sampleCount;
 
         if ((int) $validated['budget_max_runs'] !== $plannedTotalRuns) {
             throw ValidationException::withMessages([
@@ -424,12 +473,15 @@ class AiVisibilityController extends Controller
             projectId: (int) $project->id,
             version: $version,
             sampleCount: $sampleCount,
+            connectionIds: $validated['connection_ids'] ?? null,
         );
 
         Log::info('AiVisibility: cohort batch created.', [
             'batch_id' => $created['batch_id'],
+            'comparison_group_id' => $created['comparison_group_id'],
             'question_set_id' => $version->question_set_id,
             'question_set_version_id' => $version->id,
+            'engine_count' => $created['engine_count'],
             'sample_count' => $sampleCount,
             'planned_runs' => count($created['runs']),
             'config_version' => $created['config_version'],
@@ -440,6 +492,7 @@ class AiVisibilityController extends Controller
         return response()->json([
             'message' => '已冻结预算并提交固定问集采样（共 '.$plannedTotalRuns.' 次独立观测）。请轮询 runs 接口获取进度。',
             'batch_id' => $created['batch_id'],
+            'comparison_group_id' => $created['comparison_group_id'],
             'question_count' => count($created['runs']),
             'cohort' => [
                 'question_set_id' => $version->question_set_id,
@@ -447,9 +500,11 @@ class AiVisibilityController extends Controller
                 'version_number' => $version->version_number,
                 'locale' => $version->locale,
                 'base_question_count' => $questionCount,
+                'engine_count' => $created['engine_count'],
                 'sample_count' => $sampleCount,
                 'planned_total_runs' => $plannedTotalRuns,
                 'config_version' => $created['config_version'],
+                'config_versions' => $created['config_versions'],
             ],
             'runs' => array_map(
                 fn (AiVisibilityRun $run): array => $this->runSummary($run),
@@ -572,9 +627,15 @@ class AiVisibilityController extends Controller
      */
     private function runSummary(AiVisibilityRun $run): array
     {
+        $searchPerformed = $run->search_performed !== null
+            ? (bool) $run->search_performed
+            : (int) $run->search_call_count > 0;
+        $answerText = trim((string) ($run->answer_text ?? ''));
+
         return [
             'id' => $run->id,
             'batch_id' => $run->batch_id,
+            'comparison_group_id' => $run->comparison_group_id,
             'question_index' => $run->question_index,
             'question' => $run->question,
             'question_set_id' => $run->question_set_id,
@@ -587,8 +648,19 @@ class AiVisibilityController extends Controller
             'planned_samples' => $run->planned_samples,
             'locale' => $run->locale,
             'config_version' => $run->config_version,
+            'visibility_connection_id' => $run->visibility_connection_id,
+            'engine_key' => $run->engine_key ?? $run->provider,
+            'engine_label' => $run->engine_label ?? $run->provider,
+            'provider' => $run->provider,
+            'model' => $run->model,
+            'protocol_version' => $run->protocol_version ?? data_get($run->metadata, 'protocol_version'),
             'status' => $run->status,
             'is_terminal' => $run->isTerminal(),
+            'search_performed' => $searchPerformed,
+            'qualified_completed' => $run->status === AiVisibilityRun::STATUS_COMPLETED
+                && $searchPerformed
+                && $answerText !== '',
+            'failure_category' => data_get($run->metadata, 'failure_category'),
             'project_id' => $run->project_id,
             'created_at' => optional($run->created_at)->toIso8601String(),
             'completed_at' => optional($run->completed_at)?->toIso8601String(),
@@ -607,13 +679,18 @@ class AiVisibilityController extends Controller
     private function runDetail(AiVisibilityRun $run): array
     {
         $answerText = (string) ($run->answer_text ?? '');
+        $structuredCitations = data_get($run->metadata, 'answer_citations');
+        $answerCitations = is_array($structuredCitations) ? array_values($structuredCitations) : [];
 
         return [
             ...$this->runSummary($run),
             'answer_text' => $run->answer_text,
-            // annotations 是本次联网检索返回的参考结果；只有正文自己带 [n] 时，
+            // annotations 是本次联网检索返回的参考结果；只有正文自己带 [n] 或带锚点 url_citation 时，
             // 才能把它们理解成正文引用。该标记让界面对两种情况说清楚。
-            'answer_citations_present' => preg_match('/\[\d+\]/u', $answerText) === 1,
+            'answer_citations_present' => preg_match('/\[\d+\]/u', $answerText) === 1
+                || $answerCitations !== [],
+            'answer_citations' => $answerCitations,
+            'structured_citations_supported' => (bool) data_get($run->metadata, 'structured_citations_supported', false),
             'search_queries' => $run->searchQueries(),
             'sources' => $run->sources
                 ->sortBy('rank')
@@ -638,6 +715,8 @@ class AiVisibilityController extends Controller
                 'completion_tokens' => data_get($run->metadata, 'usage_available') === true ? (int) $run->completion_tokens : null,
                 'cached_tokens' => data_get($run->metadata, 'usage_available') === true ? (int) $run->cached_tokens : null,
                 'search_call_count' => (int) $run->search_call_count,
+                'x_tools_web_search_count' => data_get($run->metadata, 'x_tools_web_search_count')
+                    ?? data_get($run->metadata, 'usage_detail.x_tools_web_search_count'),
             ],
         ];
     }

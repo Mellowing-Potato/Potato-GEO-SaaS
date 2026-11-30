@@ -22,21 +22,48 @@ final class AiVisibilityResultNormalizer
     /**
      * @param  array<string, mixed>  $payload  上游 JSON 解码结果
      */
-    public function normalize(string $question, string $provider, string $model, array $payload, float $durationSeconds): AiVisibilityResult
-    {
+    public function normalize(
+        string $question,
+        string $provider,
+        string $model,
+        array $payload,
+        float $durationSeconds,
+        string $protocolVersion = 'ark_responses_v1',
+    ): AiVisibilityResult {
         $usage = $payload['usage'] ?? [];
         $input = $usage['input_tokens'] ?? $usage['prompt_tokens'] ?? null;
         $outputTokens = $usage['output_tokens'] ?? $usage['completion_tokens'] ?? null;
         $usageAvailable = is_int($input) && $input >= 0 && is_int($outputTokens) && $outputTokens >= 0;
         $status = (string) ($payload['status'] ?? '');
+        $providerRequestId = is_string($payload['id'] ?? null) && $payload['id'] !== '' ? $payload['id'] : null;
         $output = $payload['output'] ?? null;
         if (! is_array($output)) {
-            return AiVisibilityResult::failure($question, $provider, $model, '上游返回缺少 output 结构');
+            return new AiVisibilityResult(
+                success: false,
+                question: $question,
+                provider: $provider,
+                model: $model,
+                durationSeconds: $durationSeconds,
+                errorMessage: '上游返回缺少 output 结构',
+                searchPerformed: false,
+                providerRequestId: $providerRequestId,
+                protocolVersion: $protocolVersion,
+                failureCategory: 'malformed_output',
+            );
         }
 
         [$answerText, $annotations] = $this->extractAnswerAndAnnotations($output);
         $searchQueries = $this->extractSearchQueries($output);
         [$promptTokens, $completionTokens, $cachedTokens, $searchCallCount, $searchCountEstimated] = $this->extractUsage($payload, $searchQueries);
+        $usageDetail = [
+            'input_tokens' => $promptTokens,
+            'output_tokens' => $completionTokens,
+            'cached_tokens' => $cachedTokens,
+            'total_tokens' => $promptTokens + $completionTokens,
+            'observed_web_search_calls' => $searchCallCount,
+            'search_call_count' => $searchCallCount,
+            'usage_available' => $usageAvailable,
+        ];
 
         if (($status !== '' && $status !== 'completed') || $answerText === '') {
             // A supplier call can consume searches and tokens while ending
@@ -61,10 +88,17 @@ final class AiVisibilityResultNormalizer
                     : '上游返回没有可读正文',
                 finishReason: $status !== '' ? $status : null,
                 gateway: ['usage_available' => $usageAvailable],
+                searchPerformed: $searchCallCount > 0 || $searchQueries !== [],
+                usage: $usageDetail,
+                providerRequestId: $providerRequestId,
+                protocolVersion: $protocolVersion,
+                failureCategory: $status !== '' && $status !== 'completed' ? 'incomplete_response' : 'empty_answer',
             );
         }
 
         $sources = $this->buildSources($annotations);
+        $answerCitations = $this->extractAnchoredCitations($annotations, $answerText);
+        $searchPerformed = $searchCallCount > 0 || $searchQueries !== [];
 
         return new AiVisibilityResult(
             gateway: ['usage_available' => $usageAvailable],
@@ -82,6 +116,13 @@ final class AiVisibilityResultNormalizer
             searchCountEstimated: $searchCountEstimated,
             durationSeconds: $durationSeconds,
             finishReason: $status !== '' ? $status : null,
+            searchPerformed: $searchPerformed,
+            answerCitations: $answerCitations,
+            usage: $usageDetail,
+            providerRequestId: $providerRequestId,
+            protocolVersion: $protocolVersion,
+            failureCategory: $searchPerformed ? null : 'search_not_performed',
+            structuredCitationsSupported: false,
         );
     }
 
@@ -149,7 +190,7 @@ final class AiVisibilityResultNormalizer
      * 用量提取（防御性多 key 兜底）。
      *
      * @param  list<string>  $searchQueries
-     * @return array{0: int, 1: int, 2: int, 3: int}
+     * @return array{0: int, 1: int, 2: int, 3: int, 4: bool}
      */
     private function extractUsage(array $payload, array $searchQueries): array
     {
@@ -247,6 +288,42 @@ final class AiVisibilityResultNormalizer
         return $sources;
     }
 
+    /**
+     * 仅提取带明确字符区间的内联引文锚点；无 start_index/end_index 的普通检索结果绝不冒充正文引用。
+     *
+     * @param  list<array<string, mixed>>  $annotations
+     * @return list<array<string, mixed>>
+     */
+    private function extractAnchoredCitations(array $annotations, string $answerText): array
+    {
+        $citations = [];
+        $seen = [];
+        $byteLen = strlen($answerText);
+
+        foreach ($annotations as $annotation) {
+            $url = trim((string) ($annotation['url'] ?? ''));
+            $start = $annotation['start_index'] ?? null;
+            $end = $annotation['end_index'] ?? null;
+            if ($url === '' || ! is_int($start) || ! is_int($end) || $start < 0 || $end <= $start || $end > $byteLen) {
+                continue;
+            }
+            $key = $this->sourceUrlKey($url);
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $citations[] = [
+                'type' => 'url_citation',
+                'url' => $url,
+                'title' => isset($annotation['title']) && is_string($annotation['title']) ? $annotation['title'] : null,
+                'start_index' => $start,
+                'end_index' => $end,
+            ];
+        }
+
+        return $citations;
+    }
+
     private function sourceUrlKey(string $url): string
     {
         $parts = parse_url($url);
@@ -296,16 +373,5 @@ final class AiVisibilityResultNormalizer
         }
 
         return 0;
-    }
-
-    private function hasAnyKey(array $source, array $keys): bool
-    {
-        foreach ($keys as $key) {
-            if (array_key_exists($key, $source)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

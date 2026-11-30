@@ -22,6 +22,15 @@ final class AiProviderEndpointPolicy
         private readonly array $allowedHosts = ['ark.cn-beijing.volces.com'],
     ) {}
 
+    /** @return list<string> */
+    public function allowedHosts(): array
+    {
+        return array_values(array_filter(array_map(
+            static fn (string $entry): string => strtolower(trim($entry)),
+            $this->allowedHosts,
+        ), static fn (string $item): bool => $item !== ''));
+    }
+
     /**
      * @throws \InvalidArgumentException 端点不允许（异常消息只含 host，不含完整 URL/query，防密钥泄漏进日志）
      */
@@ -55,7 +64,8 @@ final class AiProviderEndpointPolicy
                 continue;
             }
             if (str_starts_with($allowed, '*.')) {
-                if (str_ends_with($host, substr($allowed, 1))) {
+                $suffix = substr($allowed, 1);
+                if (strlen($host) > strlen($suffix) && str_ends_with($host, $suffix)) {
                     return true;
                 }
 
