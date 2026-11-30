@@ -25,6 +25,7 @@
 
 - [ ] **R10 复制链接缺失浏览器接口时不得误报成功**：`e666261` 新增、`9042903` 保留的 URL 导入详情复制处理，在 `navigator.clipboard` 不存在时仍提示“已复制”。先用真实处理器固定接口缺失、`writeText` 拒绝及成功三种情况；缺失或拒绝时提供手动复制提示，只有确实完成复制才提示成功。接口缺失用例必须在当前旧实现上因误报成功而失败；不改动源站直达、详情查看及协议过滤边界。
 - [x] **R11 固定分页测试的时间基准**：`tests/Feature/KnowledgePaginationContractTest.php:129` 的 `document()` 仍在循环中调用 `now()->subSeconds($index)`，存在与 `AiVisibilitySourceOverviewTest`（`9ca09ec` 修复前）相同的跨整秒时钟排序抖动隐患。在 `setUp()` 锚定固定 `CarbonImmutable` 时间基准，保留全部既有分页、跨项目与跨租户边界断言。
+- [ ] **R12 修复客户官网技术体检导出参数顺序与缺失下载接口误报成功**：`ab083f3`（PR #46）新增的 `public/geo-site-audit.js` 第 770、772、779、784 行将 `GEO.downloadBlob(filename, blob)` 与 `GEO.downloadText(filename, text)` 参数顺序写反（与 `public/geo-entry.js` 真实签名相反），且第 769–775 行在两者均缺失时跳过下载仍提示“已导出”；`tests/js/site-audit-client.test.mjs` 第 226–227 行按错误顺序编写假桩，未覆盖真实 `geo-entry.js` 签名、下载接口缺失及 `navigator.clipboard.writeText` 拒绝场景。修正 `public/geo-site-audit.js` 导出调用顺序与原生 `URL.createObjectURL` / 显式失败提示，并将 `tests/js/site-audit-client.test.mjs` 对齐 `geo-entry.js` 真实参数顺序且固定上述失败边界（新测试在当前旧实现上必须失败）。
 
 ## TASK-002 便携部署（本地开发顺序）
 
