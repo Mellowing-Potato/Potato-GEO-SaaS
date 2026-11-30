@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\V1\UrlImportController;
 use App\Http\Controllers\Api\V1\PlatformOperationsController;
 use App\Http\Controllers\Api\V1\PlatformSensitiveWordController;
 use App\Http\Controllers\Api\V1\ProjectController;
+use App\Http\Controllers\Api\V1\ProjectSiteAuditController;
 use App\Http\Controllers\Api\V1\PublishingController;
 use App\Http\Controllers\Api\V1\SkillExecutionController;
 use App\Http\Controllers\Api\V1\SkillExecutionClaimController;
@@ -182,6 +183,27 @@ Route::prefix('v1')
             ->where('format', 'markdown|html|docx|pdf')
             ->middleware('can:project:view', 'scope:projects:read');
         Route::get('projects/{project}/analyses/{analysis}/download/{format}', [GeoAnalysisController::class, 'download'])
+            ->middleware('can:project:view', 'scope:projects:read');
+
+        // ─── GEO-04：轻量客户官网 GEO 技术体检（只读确定性诊断，零模型调用）───
+        Route::get('projects/{projectId}/site-audits', [ProjectSiteAuditController::class, 'index'])
+            ->whereNumber('projectId')
+            ->middleware('can:project:view', 'scope:projects:read');
+        Route::post('projects/{projectId}/site-audits', [ProjectSiteAuditController::class, 'store'])
+            ->whereNumber('projectId')
+            ->middleware('throttle:geo-site-audit', 'can:project:create', 'scope:projects:write');
+        Route::get('projects/{projectId}/site-audits/{auditId}', [ProjectSiteAuditController::class, 'show'])
+            ->whereNumber('projectId')
+            ->whereNumber('auditId')
+            ->middleware('can:project:view', 'scope:projects:read');
+        Route::post('projects/{projectId}/site-audits/{auditId}/llms-txt', [ProjectSiteAuditController::class, 'generateLlmsTxt'])
+            ->whereNumber('projectId')
+            ->whereNumber('auditId')
+            ->middleware('can:project:create', 'scope:projects:write');
+        Route::get('projects/{projectId}/site-audits/{auditId}/export/{format?}', [ProjectSiteAuditController::class, 'export'])
+            ->whereNumber('projectId')
+            ->whereNumber('auditId')
+            ->where('format', 'markdown|json|jsonld|llms')
             ->middleware('can:project:view', 'scope:projects:read');
 
         // ─── 项目下的文章 ───

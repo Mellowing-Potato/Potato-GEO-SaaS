@@ -63,6 +63,44 @@ class PageFactExtractor
     }
 
     /**
+     * GEO-04 客户官网技术体检扩展事实抽取：保留既有 extract() 全部契约不变，
+     * 额外返回 googlebot 元指令、head 原始证据片段、JSON-LD 逐块解析详情与完整可见正文。
+     *
+     * @param  array<string, mixed>  $extra
+     * @return array<string, mixed>
+     */
+    public function extractForTechnicalAudit(string $html, string $finalUrl, array $extra = []): array
+    {
+        $base = $this->extract($html, $finalUrl, $extra);
+        $document = $this->parse($html);
+        $xpath = new DOMXPath($document);
+
+        $base['head']['meta_googlebot'] = $this->metaContent($xpath, 'googlebot');
+        $base['head_evidence'] = [
+            'title_tag' => $this->outerHtmlSample($document, $xpath, '//head/title'),
+            'meta_robots_tag' => $this->outerHtmlSample(
+                $document,
+                $xpath,
+                '//meta[translate(@name,"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="robots"]'
+            ),
+            'meta_googlebot_tag' => $this->outerHtmlSample(
+                $document,
+                $xpath,
+                '//meta[translate(@name,"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="googlebot"]'
+            ),
+            'canonical_tag' => $this->outerHtmlSample(
+                $document,
+                $xpath,
+                '//link[translate(@rel,"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz")="canonical"]'
+            ),
+        ];
+        $base['json_ld_blocks_detail'] = $this->jsonLdBlocksDetail($xpath);
+        $base['visible_prose_text'] = $this->visibleProseText($document, 50000);
+
+        return $base;
+    }
+
+    /**
      * ⚠️ 必须显式声明 UTF-8。DOMDocument 默认按 ISO-8859-1 解析，中文站点直接乱码 ——
      *    乱码之后 title 和 H 标签全是问号，模型会把它当成「页面内容缺失」写进报告。
      *    用 XML 声明而不是 mb_convert_encoding(HTML-ENTITIES)，后者在 PHP 8.2 起已废弃。
@@ -266,6 +304,16 @@ class PageFactExtractor
      */
     private function prose(DOMDocument $document): array
     {
+        $text = $this->visibleProseText($document, 200000);
+
+        return [
+            'first_paint_char_count' => mb_strlen($text),
+            'first_paint_sample' => mb_substr($text, 0, 1200),
+        ];
+    }
+
+    private function visibleProseText(DOMDocument $document, int $limit): string
+    {
         $clone = clone $document;
         $xpath = new DOMXPath($clone);
 
@@ -288,12 +336,82 @@ class PageFactExtractor
         }
 
         $body = $clone->getElementsByTagName('body')->item(0);
-        $text = $this->clean($body?->textContent ?? '', 200000);
 
-        return [
-            'first_paint_char_count' => mb_strlen($text),
-            'first_paint_sample' => mb_substr($text, 0, 1200),
-        ];
+        return $this->clean($body?->textContent ?? '', $limit);
+    }
+
+    /**
+     * @return list<array{
+     *     block_index:int,
+     *     valid_json:bool,
+     *     syntax_error:?string,
+     *     raw_snippet:string,
+     *     types:list<string>,
+     *     decoded:?array<mixed>
+     * }>
+     */
+    private function jsonLdBlocksDetail(DOMXPath $xpath): array
+    {
+        $nodes = $xpath->query(
+            '//script[contains(translate(@type,"ABCDEFGHIJKLMNOPQRSTUVWXYZ","abcdefghijklmnopqrstuvwxyz"),"application/ld+json")]'
+        );
+        $blocks = [];
+        $index = 0;
+
+        foreach ($nodes ?? [] as $node) {
+            $index++;
+            $raw = trim((string) $node->textContent);
+            if ($raw === '') {
+                $blocks[] = [
+                    'block_index' => $index,
+                    'valid_json' => false,
+                    'syntax_error' => 'JSON-LD script 标签内容为空',
+                    'raw_snippet' => '',
+                    'types' => [],
+                    'decoded' => null,
+                ];
+
+                continue;
+            }
+
+            $decoded = json_decode($raw, true);
+            if (json_last_error() !== JSON_ERROR_NONE || ! is_array($decoded)) {
+                $blocks[] = [
+                    'block_index' => $index,
+                    'valid_json' => false,
+                    'syntax_error' => json_last_error() !== JSON_ERROR_NONE
+                        ? json_last_error_msg()
+                        : 'JSON-LD 根节点必须是 JSON 对象或数组',
+                    'raw_snippet' => mb_substr($raw, 0, 400),
+                    'types' => [],
+                    'decoded' => null,
+                ];
+
+                continue;
+            }
+
+            $blocks[] = [
+                'block_index' => $index,
+                'valid_json' => true,
+                'syntax_error' => null,
+                'raw_snippet' => mb_substr($raw, 0, 400),
+                'types' => array_values(array_unique($this->collectTypes($decoded))),
+                'decoded' => $decoded,
+            ];
+        }
+
+        return $blocks;
+    }
+
+    private function outerHtmlSample(DOMDocument $document, DOMXPath $xpath, string $query): ?string
+    {
+        $nodes = $xpath->query($query);
+        if (! $nodes || $nodes->length === 0 || ! $nodes->item(0)) {
+            return null;
+        }
+        $markup = trim((string) $document->saveHTML($nodes->item(0)));
+
+        return $markup !== '' ? $this->clean($markup, 400) : null;
     }
 
     private function isHidden(DOMElement $node): bool
