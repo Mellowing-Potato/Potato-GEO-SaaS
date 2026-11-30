@@ -14,6 +14,7 @@
     ];
     $cssVersion = file_exists(public_path('geo-visibility.css')) ? \App\Support\PublicAssetVersion::for('geo-visibility.css') : time();
     $jsVersion  = file_exists(public_path('geo-visibility.js'))  ? \App\Support\PublicAssetVersion::for('geo-visibility.js')  : time();
+    $sovJsVersion = file_exists(public_path('geo-visibility-sov.js')) ? \App\Support\PublicAssetVersion::for('geo-visibility-sov.js') : time();
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
@@ -87,6 +88,78 @@
             </div>
             <div class="panel-body" id="cohortsSummaryHost">
                 <div class="state-tpl"><div class="st-icon">○</div><p>正在加载固定问集可比概览…</p></div>
+            </div>
+        </div>
+
+        <div class="panel" id="entityConfigPanel">
+            <div class="panel-head">
+                <h2 tabindex="-1">品牌与竞品实体配置</h2>
+                <span class="hint">人工确认本品牌及最多 10 个竞品的名称、别名与官方独立域名；不盲猜，零额外模型调用</span>
+                <div class="spacer"></div>
+                <div class="toolbar">
+                    <span class="pill neutral" id="entityConfigBadge">读取中</span>
+                    <button type="button" class="btn ghost" id="toggleEntityConfigBtn" aria-expanded="false">展开配置</button>
+                </div>
+            </div>
+            <div class="panel-body" id="entityConfigBody" hidden>
+                <p class="fld-help" id="entityConfigVersionInfo">正在读取当前项目的品牌与竞品实体配置…</p>
+                <p class="form-msg" id="entityConfigMsg" role="status" aria-live="polite"></p>
+                <form id="entityConfigForm" class="run-form">
+                    <div class="gv-form-grid">
+                        <label class="fld" for="entityBrandName">
+                            <span class="fld-label">本品牌名称（必填）</span>
+                            <input type="text" id="entityBrandName" maxlength="120" placeholder="例如：青松智造" required>
+                        </label>
+                        <label class="fld" for="entityBrandAliases">
+                            <span class="fld-label">本品牌别名（逗号或顿号分隔）</span>
+                            <input type="text" id="entityBrandAliases" placeholder="例如：QingSongMES, 青松工业软件">
+                        </label>
+                        <label class="fld" for="entityBrandDomains">
+                            <span class="fld-label">官方确认域名（逗号分隔，仅限独立域名/子域名）</span>
+                            <input type="text" id="entityBrandDomains" placeholder="例如：qingsong.example.com, docs.qingsong.example.com">
+                        </label>
+                    </div>
+                    <div class="gv-inline-hint" id="entityDomainSuggestionRow" hidden>
+                        <span class="fld-help" id="entityDomainSuggestionText"></span>
+                        <button type="button" class="btn ghost" id="applySuggestedDomainBtn">填入候选域名</button>
+                    </div>
+                    <div class="gv-budget-box" id="entityAmbiguityNotice" hidden aria-live="polite"></div>
+
+                    <div class="gv-comp-header">
+                        <span class="fld-label">对比竞品列表（可选，最多 10 个，支持各自别名与官方域名）</span>
+                        <button type="button" class="btn ghost" id="addCompetitorBtn">新增竞品</button>
+                    </div>
+                    <div class="gv-items-list" id="competitorRowsHost"></div>
+
+                    <label class="gv-check-row" for="entityConfigConfirmed">
+                        <input type="checkbox" id="entityConfigConfirmed">
+                        <span>我已人工核对以上本品牌与竞品的名称、别名及官方独立域名（不含第三方平台子目录），确认保存并生成实体配置版本</span>
+                    </label>
+                    <div class="form-actions">
+                        <button type="submit" class="btn primary" id="saveEntityConfigBtn" disabled>确认保存实体配置</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <div class="panel" id="sovCitationPanel">
+            <div class="panel-head">
+                <h2 tabindex="-1">竞品声量（SOV）与高频信源挖掘</h2>
+                <span class="hint">口径：样本回答声量（SOV），非市场份额；仅统计合格联网回答，检索参考与正文引用严格分离</span>
+                <div class="spacer"></div>
+                <div class="toolbar">
+                    <select id="sovScopeSelect" aria-label="选择同口径版本或单轮批次" disabled>
+                        <option value="">正在加载同口径切片…</option>
+                    </select>
+                    <div class="gv-switch-group" role="group" aria-label="品牌词分组切换">
+                        <button type="button" class="gv-switch-btn is-active" id="sovStratumUnbrandedBtn" data-sov-stratum="unbranded" aria-pressed="true">非品牌词（unbranded）</button>
+                        <button type="button" class="gv-switch-btn" id="sovStratumBrandedBtn" data-sov-stratum="branded" aria-pressed="false">含品牌词（branded）</button>
+                    </div>
+                    <button type="button" class="btn ghost" id="refreshSovBtn">刷新声量</button>
+                </div>
+            </div>
+            <div class="panel-body" id="sovCitationHost">
+                <div class="state-tpl"><div class="st-icon">○</div><p>正在加载同口径声量与信源统计…</p></div>
             </div>
         </div>
 
@@ -255,5 +328,6 @@
 
 <script src="/geo-page-navigation.js?v={{ \App\Support\PublicAssetVersion::for('geo-page-navigation.js') }}" defer></script>
 <script src="/geo-visibility.js?v={{ $jsVersion }}" defer></script>
+<script src="/geo-visibility-sov.js?v={{ $sovJsVersion }}" defer></script>
 </body>
 </html>

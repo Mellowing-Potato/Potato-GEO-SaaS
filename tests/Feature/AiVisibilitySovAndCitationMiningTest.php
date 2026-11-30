@@ -599,6 +599,13 @@ class AiVisibilitySovAndCitationMiningTest extends TestCase
         $this->assertCount(2, $opp['target_questions']);
         $this->assertNotEmpty($opp['evidence_runs']);
 
+        // 验证真实 Blade 面板按内容哈希挂载独立模块 /geo-visibility-sov.js。
+        $renderedView = view('visibility', ['cspNonce' => 'test-sov-nonce'])->render();
+        $expectedHash = hash_file('sha256', public_path('geo-visibility-sov.js'));
+        $this->assertStringContainsString('/geo-visibility-sov.js?v='.$expectedHash, $renderedView);
+        $this->assertStringContainsString('id="entityConfigPanel"', $renderedView);
+        $this->assertStringContainsString('id="sovCitationPanel"', $renderedView);
+
         Http::assertNothingSent();
     }
 
