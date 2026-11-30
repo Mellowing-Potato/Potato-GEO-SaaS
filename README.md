@@ -1,12 +1,12 @@
 # 言及 Yanji GEO-SaaS — 开源自部署 GEO（生成式引擎优化）项目工作台
 
-**简体中文** | [English](README.en.md) · 最新正式版：[v0.1.3](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/tag/v0.1.3) · 许可：[Apache-2.0](LICENSE) · [免 Docker 便携版](PORTABLE.md) · [Docker 部署](INSTALL.md) · [常见问题 FAQ](#常见问题-faq)
+**简体中文** | [English](README.en.md) · 最新正式版：[v0.2.0](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/tag/v0.2.0) · 许可：[Apache-2.0](LICENSE) · [免 Docker 便携版](PORTABLE.md) · [Docker 部署](INSTALL.md) · [常见问题 FAQ](#常见问题-faq)
 
-> **v0.1.3 已正式发布（当前在线下载入口）；v0.2.0 发行准备中（未发布）。** 当前正式安装包与下方一键安装命令保持已发布的 `v0.1.3`（全平台同入口无感升级、智能体后台保活、素白与深松视觉及首次上手引导）。`main` 分支已完成 `v0.2.0` 源码准备（新增固定问集与可比采样、竞品声量 SOV 与双列信源挖掘、轻量客户官网 GEO 只读技术体检、不可变客户周期战报 HTML/CSV/JSON 导出、多引擎 BYOK 联网监测［豆包 + 阿里云百炼 + OpenAI Responses `web_search`］、知识库一键清空与更换向量模型代际影子重建、科普长文质量契约与 15 项安全加固）；在 `v0.2.0` 四平台正式资产与公开入口验收完成前，线上正式下载入口保持 `v0.1.3`。详见 [已验证与待验证](#已验证与待验证) 与 [更新日志](CHANGELOG.md)。
+> **v0.2.0 已正式发布（多引擎 AI 可见性监测、同口径 SOV/信源挖掘、客户周期战报、官网技术体检、知识库代际重建与安全加固）。** 当前正式安装包与下方一键安装命令均对应已发布的 `v0.2.0`（`SHA256SUMS` 摘要 `e0eeb519e613333ebc148987c203c2bb5d1a009552655b79191816bda2dad018`，构建源 `bf0fa771ceb5eccfe365765e84570995848862e1`）：延续 `v0.1.3` 全平台同入口无感升级与后台服务脱离保活，新增固定问集与可比采样、竞品声量 SOV 与双列信源挖掘、轻量客户官网 GEO 只读技术体检、不可变客户周期战报 HTML/CSV/JSON 导出、多引擎 BYOK 联网监测（豆包 + 阿里云百炼 + OpenAI Responses `web_search`）、知识库一键清空与更换向量模型代际影子重建、科普长文质量契约与 15 项安全加固；四平台正式资产与公开入口验收均已通过（[发行流 #46419550958](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/46419550958) 全部 12 项任务通过）。真实桌面浏览器手工走查与真实外部付费 API 仍待实测，详见 [已验证与待验证](#已验证与待验证) 与 [更新日志](CHANGELOG.md)。
 
 **言及（Yanji GEO-SaaS）** 是一款可自部署的开源 **GEO（Generative Engine Optimization，生成式引擎优化 / AI 搜索优化）项目管理与内容交付工作台**，面向 GEO 代运营个人、小团队与品牌市场人员。支持 **macOS Apple Silicon / Windows x64 / Linux 免 Docker 一键运行** 与 **Docker 自部署**，自带模型 Key（BYOK）、无订阅抽成，在独立隔离工作区中串联客户资料、1024 维向量知识库、11 项 GEO 技能报告与内容生成、轻量官网技术体检、中文平台草稿助手、多引擎 AI 搜索可见性监测与客户周期战报。
 
-> **目录**：[核心能力与六阶段工作流](#核心能力与六阶段工作流) · [快速安装（v0.1.3）](#快速安装v013) · [三分钟上手流程](#三分钟上手流程) · [界面预览](#界面预览) · [能力与边界](#能力与边界) · [言及与 GEOFlow 的区别](#言及与-geoflow-的区别) · [渠道支持](#渠道支持) · [常见问题 FAQ](#常见问题-faq) · [已验证与待验证](#已验证与待验证) · [许可与来源](#许可来源与品牌)
+> **目录**：[核心能力与六阶段工作流](#核心能力与六阶段工作流) · [快速安装（v0.2.0）](#快速安装v020) · [三分钟上手流程](#三分钟上手流程) · [界面预览](#界面预览) · [能力与边界](#能力与边界) · [言及与 GEOFlow 的区别](#言及与-geoflow-的区别) · [渠道支持](#渠道支持) · [常见问题 FAQ](#常见问题-faq) · [已验证与待验证](#已验证与待验证) · [许可与来源](#许可来源与品牌)
 
 ---
 
@@ -18,18 +18,18 @@
 - **自带模型 Key（BYOK）与可选本机 Magpie**：文本、视觉、1024 维向量与豆包联网搜索监测分别配置、加密存储；不内置代理加价、无充值或订购功能。结果未知的请求绝不自动重发，防止重复产生模型费用。
 - **多客户项目管理与严格工作区隔离**：每个账号拥有独立工作区，可在工作区内管理多个品牌或客户项目；平台管理员无法查看其他用户工作区数据，私有报告默认具备静态 404 防护。
 - **内置 11 项 GEO 技能与多格式报告渲染**：接入锁定版本的 [yao-geo-skills](https://github.com/yaojingang/yao-geo-skills)，覆盖意图挖掘、全景诊断、路线图、内容生成与标题优化，开箱支持 Markdown / HTML / DOCX 渲染（含字体子集化及部分技能的 ReportLab PDF 导出）。
-- **多引擎 AI 搜索可见性监测与客户周期交付（`main` / `v0.2.0` 准备）**：`v0.1.3` 正式版已支持火山方舟（豆包）联网搜索监测；`main` 源码在此基础上新增固定问集与同口径可比采样、竞品声量（SOV）与双列信源挖掘、阿里云百炼与 OpenAI 官方 Responses `web_search` 适配器（同问题并排对比，无跨引擎综合总分）、轻量客户官网只读 GEO 技术体检与不可变客户周期战报 HTML/CSV/JSON 导出（新能力已通过离线合同夹具与双库自动化 CI，真实付费 API 与桌面浏览器手工走查待验收）。
+- **多引擎 AI 搜索可见性监测与客户周期交付（`v0.2.0`）**：在火山方舟（豆包）联网搜索监测基础上，新增固定问集与同口径可比采样、竞品声量（SOV）与双列信源挖掘、阿里云百炼与 OpenAI 官方 Responses `web_search` 适配器（同问题并排对比，无跨引擎综合总分）、轻量客户官网只读 GEO 技术体检与不可变客户周期战报 HTML/CSV/JSON 导出（新能力已通过离线合同夹具、双库自动化 CI 与四平台打包验收；真实付费 API 与桌面浏览器手工走查待验收）。
 
 ### 六阶段 GEO 项目工作流与随包渲染技能
 
 | 阶段 | 核心工作 | 对应功能 / 随包验证的 GEO 技能 |
 | --- | --- | --- |
-| 1. 研究拓词 | 梳理品牌资料、挖掘 AI 搜索用户提问意图 | 品牌材料与 1024 维向量知识库（`main` 支持工作区一键清空与换模型代际影子重建）、`yao-geo-intent-miner`（意图挖掘） |
-| 2. 策略诊断 | 评估品牌在生成式搜索中的现状并制定执行计划 | `yao-geo-panorama-audit`（全景诊断）、`yao-geo-execution-roadmap`（执行路线图）、`yao-geo-tracking`（追踪方案）、`main` 新增只读客户官网 GEO 技术体检 |
+| 1. 研究拓词 | 梳理品牌资料、挖掘 AI 搜索用户提问意图 | 品牌材料与 1024 维向量知识库（支持工作区一键清空与换模型代际影子重建）、`yao-geo-intent-miner`（意图挖掘） |
+| 2. 策略诊断 | 评估品牌在生成式搜索中的现状并制定执行计划 | `yao-geo-panorama-audit`（全景诊断）、`yao-geo-execution-roadmap`（执行路线图）、`yao-geo-tracking`（追踪方案）、只读客户官网 GEO 技术体检 |
 | 3. 内容生产 | 生成并翻新适配 AI 检索引用的结构化内容与报告 | `yao-geo-explainer-builder`（科普解释文）、`yao-geo-ranking-article-builder`（榜单排名文）、`yao-geo-content-refiner`（内容翻新）、`yao-geo-title-optimizer`（标题优化）、`yao-geo-page-blueprint`（页面蓝图）、`yao-geo-brand-graph`（品牌图谱）、`yao-geo-knowledge-base-builder`（知识库构建） |
 | 4. 渠道发布 | 区分编辑稿、平台草稿与真实公开链接，防止误登记 | 专属实例浏览器草稿助手（知乎纯文本草稿已实测）、发布单与人工发布记录 |
-| 5. 效果监测 | 追踪 AI 联网搜索回答、检索参考/正文引用与调用用量 | 火山方舟豆包联网搜索监测；`main` 新增固定问集可比采样、竞品 SOV 与信源挖掘、百炼/OpenAI 官方 Responses 适配器并排对比 |
-| 6. 迭代优化 | 基于监测反馈与失败记录持续优化内容并交付周期战报 | 失败产物保留复核、内容翻新迭代、任务恢复；`main` 新增不可变客户周期战报（HTML/CSV/JSON） |
+| 5. 效果监测 | 追踪 AI 联网搜索回答、检索参考/正文引用与调用用量 | 多引擎 AI 可见性监测（豆包 + 百炼/OpenAI 官方 Responses 适配器并排对比）、固定问集可比采样、竞品 SOV 与双列信源挖掘 |
+| 6. 迭代优化 | 基于监测反馈与失败记录持续优化内容并交付周期战报 | 失败产物保留复核、内容翻新迭代、任务恢复、不可变客户周期战报（HTML/CSV/JSON） |
 
 ### 适用人群与场景
 
@@ -39,24 +39,24 @@
 
 ---
 
-## 快速安装（v0.1.3）
+## 快速安装（v0.2.0）
 
-**v0.1.3 已正式发布**：全部平台安装包、校验清单、对应源码及 Docker 镜像说明见 [GitHub Release v0.1.3](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/tag/v0.1.3)，版本变更见 [更新日志](CHANGELOG.md)。
+**v0.2.0 已正式发布**：全部平台安装包、校验清单、对应源码及 Docker 镜像说明见 [GitHub Release v0.2.0](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/tag/v0.2.0)，版本变更见 [更新日志](CHANGELOG.md)。
 
 ### 方式一：免 Docker 一键便携安装（推荐，开箱即用）
 
-无需提前安装 Docker、PHP 或 Python。引导脚本仅允许 HTTPS，自动校验当前正式资产的 `SHA256SUMS` 固定摘要（`eddbb3fc6961ae6660b92e326ad303bbe769c5a8f5afa3fb8bf2816c3d0e5fc5`）及包内全部文件哈希，并提供 `yanji` / `yanji.cmd` 管理命令（启动、停止、状态、体检 `doctor`、备份、恢复、升级）。请使用本轮正式清单摘要，不混用旧版文件。
+无需提前安装 Docker、PHP 或 Python。引导脚本仅允许 HTTPS，自动校验当前正式资产的 `SHA256SUMS` 固定摘要（`e0eeb519e613333ebc148987c203c2bb5d1a009552655b79191816bda2dad018`）及包内全部文件哈希，并提供 `yanji` / `yanji.cmd` 管理命令（启动、停止、状态、体检 `doctor`、备份、恢复、升级）。请使用本轮正式清单摘要，不混用旧版文件。
 
 **macOS（Apple Silicon M1–M4）与 Linux（x86_64 / ARM64）：**
 
 ```sh
-curl -fsSL https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/download/v0.1.3/get-yanji.sh | sh
+curl -fsSL https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/download/v0.2.0/get-yanji.sh | sh
 ```
 
 **Windows 10 / 11（64 位 PowerShell 5.1+）：**
 
 ```powershell
-irm https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/download/v0.1.3/get-yanji.ps1 | iex
+irm https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/download/v0.2.0/get-yanji.ps1 | iex
 ```
 
 > 首次安装会依次显示下载、校验、初始化和服务启动进度；服务首次就绪可能等待约一分钟。全新便携实例无需邮箱和密码，完成后自动打开工作台；已安装同版本时免重复下载直接启动，已有旧版本时自动备份并平滑升级。日常可直接在本机浏览器访问 `http://127.0.0.1:8000`（若开启本地代理请将 `127.0.0.1` 设为直连），也可双击桌面“言及工作台”入口或运行 `yanji open` 自动拉起服务并打开。离线安装和日常命令见 [PORTABLE.md](PORTABLE.md)。Intel Mac（`macos-x64`）请使用 Docker。
@@ -73,7 +73,7 @@ cd yanji
 bash scripts/install.sh
 ```
 
-脚本会交互创建首个管理员并启动 `web`、`worker`、`scheduler` 与 `postgres` 四个容器服务。镜像与备份恢复、升级和代理 DNS 排障见 [INSTALL.md](INSTALL.md) 与 [v0.1.3 Release](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/tag/v0.1.3)。
+脚本会交互创建首个管理员并启动 `web`、`worker`、`scheduler` 与 `postgres` 四个容器服务。镜像与备份恢复、升级和代理 DNS 排障见 [INSTALL.md](INSTALL.md) 与 [v0.2.0 Release](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/tag/v0.2.0)。
 
 ### 方式三：交给 AI 智能体安装 / 克隆仓库一键运行
 
@@ -127,15 +127,15 @@ bash scripts/install.sh
 | --- | --- |
 | 项目与材料管理 | 按客户/品牌项目管理资料、知识材料、文章、历史版本和素材 |
 | GEO 技能与报告 | 意图研究、全景诊断、路线图规划及内容辅助生成；支持多格式报告下载，生成物需人工审核 |
-| 1024 维向量知识库 | 材料入库、1024 维向量化与检索；`main`（`v0.2.0` 准备）已支持工作区级二次确认一键清空与更换向量模型代际影子重建（原模型与材料保留至原子切换完成） |
-| AI 搜索可见性监测 | `v0.1.3` 支持火山方舟（豆包）联网搜索；`main`（`v0.2.0` 准备）新增固定问集可比采样、竞品 SOV 与检索参考/正文引用双榜、阿里云百炼与 OpenAI 官方 Responses `web_search` 并排对比（新适配器与指标已过离线合同与双库 CI，真实付费 API 调用待验收） |
-| 官网体检与周期战报 | `main`（`v0.2.0` 准备）新增零模型费只读客户官网 GEO 技术体检（`robots`/索引/JSON-LD/`llms.txt` 草案）与基于不可变快照的私有鉴权客户周期战报（HTML/CSV/JSON），真实公网抓取与桌面浏览器走查待验收 |
+| 1024 维向量知识库 | 材料入库、1024 维向量化与检索；`v0.2.0` 支持工作区级二次确认一键清空（`R6`）与更换向量模型代际影子重建（`R5`，原模型与材料保留至原子切换完成） |
+| AI 搜索可见性监测 | 支持火山方舟（豆包）联网搜索，及 `v0.2.0` 新增固定问集可比采样、竞品 SOV 与检索参考/正文引用双榜、阿里云百炼与 OpenAI 官方 Responses `web_search` 并排对比（新适配器与指标已过离线合同、双库 CI 与四平台打包，真实付费 API 调用待验收） |
+| 官网体检与周期战报 | `v0.2.0` 新增零模型费只读客户官网 GEO 技术体检（`robots`/索引/JSON-LD/`llms.txt` 草案）与基于不可变快照的私有鉴权客户周期战报（HTML/CSV/JSON），真实公网抓取与桌面浏览器走查待验收 |
 | 渠道发布管理 | 严格区分编辑稿、平台草稿和真实公开链接；未取得真实公开链接不登记为“已发布” |
 | 用量与任务容错 | 记录调用次数、tokens、耗时及成功/失败/结果未知状态；已发出但结果未知时不自动重发 |
 | 分析与队列健康 | 保留项目与爬虫访问分析面板及平台队列健康入口；需配合相应项目数据或权限使用 |
 
 - **工作区隔离**：每个账号对应一个独立工作区。你可以在自己的工作区管理多个客户项目，也可开启注册让客户各自建号。**代运营者和平台管理员均不能查看其他用户工作区里的内容；不提供多人共享工作区。** 首个管理员也只操作自己的工作区。
-- **向量模型一致性与无损切换**：知识库按「供应商 + 模型名」识别 1024 维向量模型，绝不混用两代向量。`v0.1.3` 正式包仍要求先删除已有材料再切换；`main`（`v0.2.0` 准备）已新增工作区级二次确认一键清空（`R6`）及保留材料的后台代际影子重建与原子切换（`R5`，切换完成前继续使用原模型与原代际检索，未知结果暂停不重发；真实外部付费向量 API 与桌面手工走查待验收）。
+- **向量模型一致性与无损切换**：知识库按「供应商 + 模型名」识别 1024 维向量模型，绝不混用两代向量。`v0.2.0` 已支持工作区级二次确认一键清空（`R6`）及保留材料的后台代际影子重建与原子切换（`R5`，切换完成前继续使用原模型与原代际检索，未知结果暂停不重发；真实外部付费向量 API 与桌面手工走查待验收）。
 - **质量校验与风险提示**：模型返回结果不保证满足质量要求。一次解释型长文实测未通过长度和研究依据检查，系统保留失败结果，没有记为可交付文章；标题优化实测完成并可下载 DOCX。系统内评分属于模型建议，不代表真实点击率、排名或营销效果。
 
 ---
@@ -147,7 +147,7 @@ bash scripts/install.sh
 - **言及（Yanji GEO-SaaS）** 将**客户项目**作为工作主线：围绕研究、诊断、生产、发布、监测与迭代六阶段留存资料、技能报告、文章与发布记录，适合需要为多个客户或品牌分别交付 GEO 服务的个人与小团队（并提供免 Docker 便携版与 Apache-2.0 许可）。
 - **GEOFlow** 更侧重**企业官网与多站点的持续内容运营**：将企业知识库、文章与专题生产、质量审核、多站点分发和运营分析放进同一套系统，适合需要建设官网、维护多个内容站点与组织多人审核工单的团队。
 
-**对比基准：** 言及一列反映当前项目工作台范围（正式发行验证见下方 `v0.1.0`～`v0.1.3` 记录），GEOFlow 一列仍基于 2026-11-14 核对的 GEOFlow 3.2.1 固定提交（[`6976eec`](https://github.com/yaojingang/GEOFlow/tree/6976eec849cc8be7829f15723c600b111552d99c)），未再追更。本表客观说明双方功能范围与边界，不抹除言及早期移植代码的历史来源。
+**对比基准：** 言及一列反映当前项目工作台范围（正式发行验证见下方 `v0.1.0`～`v0.2.0` 记录），GEOFlow 一列仍基于 2026-11-14 核对的 GEOFlow 3.2.1 固定提交（[`6976eec`](https://github.com/yaojingang/GEOFlow/tree/6976eec849cc8be7829f15723c600b111552d99c)），未再追更。本表客观说明双方功能范围与边界，不抹除言及早期移植代码的历史来源。
 
 | 对比项 | 言及（Yanji GEO-SaaS） | GEOFlow 3.2.1 |
 | --- | --- | --- |
@@ -157,7 +157,7 @@ bash scripts/install.sh
 | 账号与协作 | 一人一个独立工作区；平台管理员只能使用自己的工作区内容；没有多人共享工作区 | 普通管理员与超级管理员分工，支持运营审核、任务分派和人工发布工单 |
 | 模型配置 | 文本和视觉可分别选择直连或同机 Magpie，向量和豆包监测独立配置，Key 按工作区加密保存 | 管理员个人模型优先，可绑定超级管理员共享模型；有模型归属及访问规则 |
 | 材料导入与识别 | 支持文件、文本和 URL 导入，提供 PDF 文本层提取和可选视觉识别。Magpie 原生回环接入已实测合成扫描件识别 | 支持 TXT、Markdown、DOCX、PDF、PPTX 文本导入；扫描件和纯图片文档要求先做 OCR |
-| 向量模型 | 固定 1024 维，按供应商和模型名判断身份，绝不混用旧索引；`main`（`v0.2.0` 准备）已支持工作区一键清空及保留材料的后台代际影子重建与原子切换 | 按供应商、模型、协议和维度校验兼容性，提供索引同步；缺少兼容向量模型时可回退关键词检索 |
+| 向量模型 | 固定 1024 维，按供应商和模型名判断身份，绝不混用旧索引；`v0.2.0` 支持工作区一键清空及保留材料的后台代际影子重建与原子切换 | 按供应商、模型、协议和维度校验兼容性，提供索引同步；缺少兼容向量模型时可回退关键词检索 |
 | GEO 技能 | 将锁定版本的 yao-geo-skills 接入项目流程，适配提示词、报告渲染、输出校验和字体 | 提供文章、专题等生产流程，另有面向开发和运营自动化的 Agent Skill 入口 |
 | 报告与内容交付 | 技能结果关联客户项目，支持报告下载；标题优化及 DOCX 下载已实测 | 重点是文章、专题、审核记录和站点内容交付，也有导出与运营分析 |
 | 内容质量检查 | 校验技能输出与交付结果；未通过质量要求时保留失败结果，不记为可交付内容 | 检查知识证据、数据与引文、广告规则等，支持评分、自动优化和人工审核 |
@@ -166,7 +166,7 @@ bash scripts/install.sh
 | 浏览器辅助发布 | 知乎“文章”纯文本草稿同步已实测；微博“文章”有保存草稿实现和自动化测试，真实账号未验收 | 头条号、搜狐号、网易号通过人工工单辅助；知乎“回答”可核对账号并填入纯文本 |
 | 助手连接方式 | 从自己的实例下载专属安装包，绑定具体协议、域名和端口，校验工作区、账号与任务版本 | 使用设备配对码和最小权限 Token；一个 Chrome 用户资料连接一个 GEOFlow 实例 |
 | 网站与其他渠道 | 有 WordPress、通用 HTTP 接口、人工发布记录及公众号排版、草稿代码；真实远端发布与公众号草稿流程尚未完成验收 | 提供 WordPress REST、通用 HTTP、托管站点和 GEOFlow Agent 等分发方式 |
-| 豆包与 AI 可见性 | `v0.1.3` 已验收火山方舟豆包联网搜索；`main`（`v0.2.0` 准备）新增固定问集可比采样、竞品 SOV/双列信源挖掘、百炼与 OpenAI 官方 Responses `web_search` 并排对比及不可变客户周期战报（自动化与离线夹具通过，新引擎真实付费 API 待验收） | 同样支持火山方舟联网搜索，并提供关键词采样、专题、竞品、信源、词云和访问/爬虫分析 |
+| 豆包与 AI 可见性 | 已验收火山方舟豆包联网搜索；`v0.2.0` 新增固定问集可比采样、竞品 SOV/双列信源挖掘、百炼与 OpenAI 官方 Responses `web_search` 并排对比及不可变客户周期战报（自动化与离线夹具通过，新引擎真实付费 API 待验收） | 同样支持火山方舟联网搜索，并提供关键词采样、专题、竞品、信源、词云和访问/爬虫分析 |
 | 未知结果与恢复 | 模型结果未知时不自动重发，保留任务和结果状态；单次请求的故障场景已验收 | 有工作流恢复、回执核对和未知结果处理；部分明确技术错误按规则有限重试 |
 | 分析与运营看板 | 保留项目总览、爬虫访问分析与队列健康看板；已移除主题包生成与公开线索表单模块 | 属于原有功能体系，围绕站点运营覆盖分析、线索与主题包 |
 | 安装与升级 | 免 Docker 四平台便携一键安装（内置 SQLite/Python/字体）与 Docker Compose 双模式，支持备份、恢复与升级 | 有开发与生产 Compose、独立 Updater 的签名更新和恢复点，以及 CLI、API、Agent Skill |
@@ -203,7 +203,7 @@ bash scripts/install.sh
 不需要必须安装 Docker。自 `v0.1.0` 起，言及提供免 Docker 便携安装包，支持 **macOS Apple Silicon（M1–M4）**、**Windows 10/11 x64**、**Linux x86_64** 与 **Linux ARM64**，内置独立 PHP、FrankenPHP、Python 3.12.16 与开源字体，一条命令即可安装启动。如果你使用 **Intel Mac** 或偏爱容器化与 PostgreSQL/pgvector，可继续使用 Docker 部署。
 
 ### 3. 支持哪些 AI 模型与 AI 搜索监测平台？
-文本、视觉与 1024 维向量模型均支持自由配置兼容接口的供应商直连；文本和视觉还可选接同机运行的开源工具 [Magpie](https://github.com/yetone/magpie)。AI 搜索可见性监测在 `v0.1.3` 正式版通过火山方舟支持**豆包监测**；`main`（`v0.2.0` 准备）新增多监测连接管理，在保留豆包的基础上新增**阿里云百炼（通义千问）**与 **OpenAI** 官方 Responses `web_search` 适配器（均需自行在对应供应商控制台开通联网搜索权限，新适配器目前仅完成离线合同与自动化 CI 验证，真实付费调用待验收）。
+文本、视觉与 1024 维向量模型均支持自由配置兼容接口的供应商直连；文本和视觉还可选接同机运行的开源工具 [Magpie](https://github.com/yetone/magpie)。AI 搜索可见性监测在 `v0.2.0` 支持多监测连接管理，涵盖**火山方舟（豆包）**、**阿里云百炼（通义千问）**与 **OpenAI** 官方 Responses `web_search` 适配器（均需自行在对应供应商控制台开通联网搜索权限；豆包已完成过真实联调，百炼与 OpenAI 新适配器目前通过离线合同与自动化 CI 验证，真实付费调用待验收）。
 
 ### 4. 给多个客户做 GEO 代运营时，数据会互相串库吗？
 不会。一个账号对应一个独立工作区，可在其中按项目管理不同客户；不同账号工作区之间数据、知识库、模型 Key 与私有报告严格隔离，连平台管理员也无法查看其他用户工作区的内容，且私有报告路径具备静态 404 防护。
@@ -218,9 +218,9 @@ bash scripts/install.sh
 
 ## 已验证与待验证
 
-- **v0.2.0 发行准备（2026-11-30，未发布）：** 目标版本号已更新至 [VERSION](VERSION)（`0.2.0`）；合并安全加固（PR #35）、历史 CMS 退场（PR #36–#39）、R5/R6/R7/R11（PR #40、#41、#43、#50）、GEO-07/02/04/06/01（PR #42、#45、#46、#48、#49）及 Dockerfile `lxml==6.1.3` 锁定（PR #47），全部代码 PR 均已通过 GitHub Actions 双架构 `Tests`（SQLite + PostgreSQL + `npm run test:js`）与 3/3 `Portable Runtime Verification`。**尚未跑 / 待验收：** `v0.2.0` 正式标签发行流（四平台免 Docker 便携包构建、双架构镜像与公开标准入口验收）、真实桌面浏览器手工点击与窄屏走查、火山方舟/阿里云百炼/OpenAI 真实付费联网搜索与外部向量/LLM 在线调用、客户真实官网在线抓取验收。在 `v0.2.0` 正式发布前，上方在线安装入口与 `portable/release-pin.json` 保持已发布的 `v0.1.3`。
+- **当前 v0.2.0 正式发布（2026-11-30）：** 构建源为 `bf0fa771ceb5eccfe365765e84570995848862e1`，统一 `SHA256SUMS` 摘要为 `e0eeb519e613333ebc148987c203c2bb5d1a009552655b79191816bda2dad018`。[发行流 #46419550958](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/46419550958) 的 12 项任务全部通过，覆盖双架构完整测试/审计（SQLite + PostgreSQL + `npm run test:js`）、四平台原生组包验收、双架构 Docker 镜像、17 项正式资产上传，以及 macOS/Windows 各两项公开标准安装入口验收（[Mac 全新](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/46419550958/job/141873610481)、[Mac 中断接续](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/46419550958/job/141873610432)、[Windows 全新](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/46419550958/job/141873610451)、[Windows 中断接续](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/46419550958/job/141873610514)），并已独立下载核对线上发布的 `SHA256SUMS`（14 项条目）、纯 7-bit ASCII `get-yanji.ps1`、`get-yanji.sh`、`install-local.sh` 与 `install-local.ps1` 摘要。**尚未跑 / 待验收：** 真实 Windows/macOS 桌面浏览器手工点击与窄屏走查、特定智能体产品现场交付、火山方舟/阿里云百炼/OpenAI 真实付费联网搜索与外部向量/LLM 在线调用、客户真实公网官网在线抓取验收。
 
-- **当前 v0.1.3 正式发布（2026-11-27）：** 构建源为 `a9d84db7ca30c3201bc9dd872d9b70f551972866`，统一 `SHA256SUMS` 摘要为 `eddbb3fc6961ae6660b92e326ad303bbe769c5a8f5afa3fb8bf2816c3d0e5fc5`。[发行流 #45850087833](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/45850087833) 的 12 项任务全部通过，覆盖双架构完整测试/审计、四平台原生组包验收、双架构 Docker 镜像、17 项正式资产上传，以及 macOS/Windows 各两项公开标准安装入口验收（[Mac 全新](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/45850087833/job/140034075059)、[Mac 中断接续](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/45850087833/job/140034074992)、[Windows 全新](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/45850087833/job/140034075043)、[Windows 中断接续](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/45850087833/job/140034074933)），并已核对线上发布的 `get-yanji.ps1` 为纯 7-bit ASCII、跨版本同入口自动备份升级与回滚回归、后台托管器脱离保活及前端视觉/引导测试。公开入口自动化验收不扩大为真实 Windows/macOS 桌面 GUI 手工点击、特定智能体产品现场交付或真实模型推理验收。
+- **v0.1.3 正式发布（历史，2026-11-27）：** 构建源为 `a9d84db7ca30c3201bc9dd872d9b70f551972866`，统一 `SHA256SUMS` 摘要为 `eddbb3fc6961ae6660b92e326ad303bbe769c5a8f5afa3fb8bf2816c3d0e5fc5`。[发行流 #45850087833](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/45850087833) 的 12 项任务全部通过，覆盖双架构完整测试/审计、四平台原生组包验收、双架构 Docker 镜像、17 项正式资产上传，以及 macOS/Windows 各两项公开标准安装入口验收（[Mac 全新](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/45850087833/job/140034075059)、[Mac 中断接续](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/45850087833/job/140034074992)、[Windows 全新](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/45850087833/job/140034075043)、[Windows 中断接续](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/45850087833/job/140034074933)），并已核对线上发布的 `get-yanji.ps1` 为纯 7-bit ASCII、跨版本同入口自动备份升级与回滚回归、后台托管器脱离保活及前端视觉/引导测试。公开入口自动化验收不扩大为真实 Windows/macOS 桌面 GUI 手工点击、特定智能体产品现场交付或真实模型推理验收。
 
 - **v0.1.2 开箱即用正式发布（历史）：** 构建源为 `20d57bc17f541a3064a7c61b9b65d453a939c9cc`，统一 `SHA256SUMS` 摘要为 `a2e8d887efea5ad8e89c367613364b2039c34a51ce5dec720f59db8fd48984b9`。[发行流 #45768018488](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/45768018488) 的 12 项任务全部通过，覆盖双架构完整测试/审计、四平台原生组包验收、双架构 Docker 镜像、17 项正式资产上传，以及 macOS/Windows 各两项公开标准安装入口验收（[Mac 全新](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/45768018488/job/139745468654)、[Mac 中断接续](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/45768018488/job/139745468642)、[Windows 全新](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/45768018488/job/139745468597)、[Windows 中断接续](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/45768018488/job/139745468596)），并已核对线上发布的 `get-yanji.ps1` 为纯 7-bit ASCII、本机回环同源直连建立会话及防跨站/反代拒绝。公开入口自动化验收不扩大为真实 Windows/macOS 桌面 GUI 手工点击、特定智能体产品现场交付或真实模型推理验收。
 
@@ -243,7 +243,7 @@ bash scripts/install.sh
 
 ## 许可、来源与品牌
 
-言及项目代码采用 [Apache-2.0](LICENSE)。第三方代码、依赖、字体和技能保留各自许可，见 [NOTICE](NOTICE) 与 [第三方声明](THIRD_PARTY_NOTICES.md)。各平台便携运行时的对应源码和重链接材料随 [GitHub Release v0.1.3](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/tag/v0.1.3) 公开分发。
+言及项目代码采用 [Apache-2.0](LICENSE)。第三方代码、依赖、字体和技能保留各自许可，见 [NOTICE](NOTICE) 与 [第三方声明](THIRD_PARTY_NOTICES.md)。各平台便携运行时的对应源码和重链接材料随 [GitHub Release v0.2.0](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/tag/v0.2.0) 公开分发。
 
 言及所保留的 GEOFlow 历史移植代码源自早期提交 `7a8f6ff2643222cadbfb9b2bbb4252284df6ea72` 和 v2.3.0（`97119662325b1d6d88ff6a3f390567bcfa91eedd`），这些历史版本均为 Apache-2.0；技能资产锁定 `136eb92c90946ea56ec63f912d5025bcbc884f39`，使用 MIT。言及已冻结上述早期 Apache-2.0 历史基线，后续完全独立演进，不再追更或移植新版上游代码；在用历史移植文件与不可变历史迁移继续如实保留原版权、许可与修改声明。
 
