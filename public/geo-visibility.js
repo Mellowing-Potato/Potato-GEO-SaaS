@@ -1165,6 +1165,9 @@
     if (!cohortState.projectId) {
       var emptySummary = $('#cohortsSummaryHost');
       if (emptySummary) emptyState(emptySummary, '暂无可用项目', '请先创建项目后再使用固定问集监测。');
+      if (window.GEO_VISIBILITY_SOV && typeof window.GEO_VISIBILITY_SOV.onProjectChange === 'function') {
+        window.GEO_VISIBILITY_SOV.onProjectChange(null);
+      }
       return;
     }
 
@@ -1173,6 +1176,9 @@
     }
     if ($('#cohortsSummaryHost')) {
       loadCohortsSummary(cohortState.projectId);
+    }
+    if (window.GEO_VISIBILITY_SOV && typeof window.GEO_VISIBILITY_SOV.onProjectChange === 'function') {
+      window.GEO_VISIBILITY_SOV.onProjectChange(cohortState.projectId);
     }
   }
 
@@ -1707,7 +1713,12 @@
     var refreshCohortsBtn = $('#refreshCohortsBtn');
     if (refreshCohortsBtn) refreshCohortsBtn.addEventListener('click', function () {
       var pid = currentProjectId();
-      if (pid) loadCohortsSummary(pid);
+      if (pid) {
+        loadCohortsSummary(pid);
+        if (window.GEO_VISIBILITY_SOV && typeof window.GEO_VISIBILITY_SOV.refresh === 'function') {
+          window.GEO_VISIBILITY_SOV.refresh(pid);
+        }
+      }
     });
 
     var summaryHost = $('#cohortsSummaryHost');
@@ -1952,7 +1963,12 @@
             window.location.hash = '#sec-detail';
           }
           loadList({ background: true });
-          if (sameProject) loadCohortsSummary(pid, { background: true });
+          if (sameProject) {
+            loadCohortsSummary(pid, { background: true });
+            if (window.GEO_VISIBILITY_SOV && typeof window.GEO_VISIBILITY_SOV.refresh === 'function') {
+              window.GEO_VISIBILITY_SOV.refresh(pid, { background: true });
+            }
+          }
           return apiPost('/api/v1/visibility/runs/seen', { request_key: pendingRequest.key })
             .then(function (seen) {
               if (!seen || seen.ok !== true) throw new Error('送达确认失败');
@@ -2052,6 +2068,20 @@
     bindCohortPanels();
     wireSectionNav();
   }
+
+  window.GEO_VISIBILITY_BRIDGE = {
+    apiReq: apiReq,
+    apiGet: apiGet,
+    apiPost: apiPost,
+    apiPatch: apiPatch,
+    currentProjectId: currentProjectId,
+    visibilityOwner: visibilityOwner,
+    openDetail: openDetail,
+    esc: esc,
+    fmtInt: fmtInt,
+    fmtPct: fmtPct,
+    fmtWhen: fmtWhen
+  };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', function () { bind(); bootstrap(); });

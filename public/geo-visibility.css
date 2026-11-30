@@ -230,3 +230,26 @@ a { color: var(--md-primary-hover); text-decoration: none; }
 .geo-visibility .gv-subcard h3 { font-size: var(--md-fs-xs); font-weight: var(--md-weight-semibold); color: var(--md-text-strong); margin: 0 0 var(--md-space-2); }
 .geo-visibility .gv-meta-line { margin-top: var(--md-space-1); font-size: var(--md-fs-xs); color: var(--md-text-muted); }
 .geo-visibility .gv-batch-actions { display: flex; gap: var(--md-space-2); flex-wrap: wrap; }
+
+/* GEO-02: entity configuration, comparable SOV table, dual-column citation mining, and evidence drawer. */
+.geo-visibility .gv-comp-header { display: flex; align-items: center; justify-content: space-between; gap: var(--md-space-3); flex-wrap: wrap; margin-bottom: var(--md-space-3); }
+.geo-visibility .gv-comp-header .fld-label { margin-bottom: 0; }
+.geo-visibility .gv-inline-hint { display: flex; align-items: center; gap: var(--md-space-3); flex-wrap: wrap; margin-bottom: var(--md-space-4); }
+.geo-visibility .gv-inline-hint .fld-help { margin-top: 0; }
+.geo-visibility .gv-switch-group { display: inline-flex; align-items: center; gap: var(--md-space-1); padding: var(--md-space-hair); border: 1px solid var(--md-border); border-radius: var(--md-radius-sm); background: var(--md-surface-soft); }
+.geo-visibility .gv-switch-btn { border: 0; border-radius: var(--md-radius-xs); background: transparent; color: var(--md-text-secondary); font-family: var(--md-font-sans); font-size: var(--md-fs-xs); font-weight: var(--md-weight-medium); line-height: var(--md-leading-tight); padding: var(--md-space-1) var(--md-space-3); min-height: 32px; cursor: pointer; }
+.geo-visibility .gv-switch-btn:hover { color: var(--md-text-strong); background: var(--md-surface-hover); }
+.geo-visibility .gv-switch-btn.is-active { background: var(--md-primary-soft); color: var(--md-primary-hover); font-weight: var(--md-weight-semibold); }
+.geo-visibility .gv-sov-stack { display: flex; flex-direction: column; gap: var(--md-space-4); padding-top: var(--md-space-2); }
+.geo-visibility .gv-sov-banner { padding: var(--md-space-3) var(--md-space-4); border: 1px solid var(--md-border-subtle); border-radius: var(--md-radius-sm); background: var(--md-surface-soft); font-size: var(--md-fs-xs); line-height: var(--md-leading-ui); color: var(--md-text-secondary); }
+.geo-visibility .gv-sov-banner strong { color: var(--md-text-strong); font-weight: var(--md-weight-semibold); }
+.geo-visibility .gv-evidence-box { padding: var(--md-space-4); border: 1px solid var(--md-primary-border); border-radius: var(--md-radius-md); background: var(--md-surface); display: flex; flex-direction: column; gap: var(--md-space-3); }
+.geo-visibility .gv-evidence-item { padding: var(--md-space-3); border: 1px solid var(--md-border-subtle); border-radius: var(--md-radius-sm); background: var(--md-surface-soft); display: flex; flex-direction: column; gap: var(--md-space-2); font-size: var(--md-fs-xs); line-height: var(--md-leading-ui); }
+.geo-visibility .gv-evidence-quote { padding: var(--md-space-2) var(--md-space-3); border-left: 3px solid var(--md-border-strong); color: var(--md-text-secondary); background: var(--md-surface); border-radius: var(--md-radius-xs); overflow-wrap: anywhere; }
+.geo-visibility .gv-opp-list { display: flex; flex-direction: column; gap: var(--md-space-3); }
+.geo-visibility .gv-opp-card { padding: var(--md-space-4); border: 1px solid var(--md-border); border-radius: var(--md-radius-sm); background: var(--md-surface); display: flex; flex-direction: column; gap: var(--md-space-2); font-size: var(--md-fs-xs); line-height: var(--md-leading-ui); }
+.geo-visibility .gv-opp-actions { margin: 0; padding-left: var(--md-space-5); color: var(--md-text-secondary); }
+.geo-visibility .gv-opp-actions li { margin: var(--md-space-1) 0; }
+.geo-visibility .gv-subhead-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--md-space-3); flex-wrap: wrap; margin-bottom: var(--md-space-3); }
+.geo-visibility .gv-subhead-bar h3 { margin: 0; }
+.geo-visibility .gv-tag-list { display: flex; flex-wrap: wrap; gap: var(--md-space-1); margin-top: var(--md-space-1); }

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AiVisibilityController;
+use App\Http\Controllers\Api\V1\AiVisibilityEntityConfigController;
 use App\Http\Controllers\Api\V1\AiVisibilityQuestionSetController;
 use App\Http\Controllers\Api\V1\VisibilityRunClaimController;
 use App\Http\Controllers\Api\V1\AnalyticsController;
@@ -370,6 +371,12 @@ Route::prefix('v1')
             ->middleware('can:project:create', 'scope:projects:write');
 
         Route::get('visibility/cohorts-summary', [AiVisibilityController::class, 'cohortsSummary'])
+            ->middleware('can:project:view', 'scope:projects:read');
+        Route::get('visibility/entity-config', [AiVisibilityEntityConfigController::class, 'show'])
+            ->middleware('can:project:view', 'scope:projects:read');
+        Route::match(['put', 'patch'], 'visibility/entity-config', [AiVisibilityEntityConfigController::class, 'update'])
+            ->middleware('can:project:create', 'scope:projects:write');
+        Route::get('visibility/sov-summary', [AiVisibilityController::class, 'sovSummary'])
             ->middleware('can:project:view', 'scope:projects:read');
         Route::get('visibility/batches/{batchId}/export/{format?}', [AiVisibilityController::class, 'exportBatch'])
             ->where('batchId', '[A-Za-z0-9_-]+')
