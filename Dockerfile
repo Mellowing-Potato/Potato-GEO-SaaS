@@ -92,8 +92,11 @@ RUN apk add --no-cache \
     # 换 base 后 composer install 在 lock 校验阶段即报 missing ext-zip。libzip-dev 见上方 .php-build-deps。
     && docker-php-ext-install -j"$(nproc)" gd pcntl pdo_pgsql pgsql zip \
     && apk del .php-build-deps \
+    # 显式锁定 lxml==6.1.3（与 licenses/portable-python.json 一致），防止 python-docx
+    # 解析到缺少 Alpine Python musllinux wheel 的新版本（如 6.2.1）而回退源码编译失败。
     && python3 -m pip install --break-system-packages --no-cache-dir -i "${PIP_INDEX_URL}" \
         'python-docx==1.2.0' \
+        'lxml==6.1.3' \
         'Markdown==3.10.3' \
         'beautifulsoup4==4.15.0' \
         'reportlab==5.0.0' \
