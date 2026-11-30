@@ -286,9 +286,35 @@ return [
         // GEO-07 固定问集题目上限（最多 20 题）与重复采样次数上限（默认 1，最多 3）。
         'max_cohort_questions' => (int) env('GEO_VISIBILITY_MAX_COHORT_QUESTIONS', 20),
         'max_sample_count' => (int) env('GEO_VISIBILITY_MAX_SAMPLE_COUNT', 3),
+        // GEO-01 单次多引擎上限（默认最多勾选 4 个引擎）与租户每日调用硬上限（默认 200 次，含未知待核对尝试）。
+        'max_engines_per_batch' => (int) env('GEO_VISIBILITY_MAX_ENGINES_PER_BATCH', 4),
+        'daily_max_calls' => (int) env('GEO_VISIBILITY_DAILY_MAX_CALLS', 200),
 
         // 端点白名单（host 精确匹配，支持 '*.suffix' 子域条目）。防配置事故/密钥外发。
         'allowed_hosts' => ['ark.cn-beijing.volces.com'],
+        // 按供应商严格隔离的官方 HTTPS 主机白名单（支持环境变量逗号分隔覆盖）。
+        'provider_allowed_hosts' => [
+            'volces' => env('GEO_VISIBILITY_VOLCES_ALLOWED_HOSTS') !== null
+                ? array_values(array_filter(array_map('trim', explode(',', (string) env('GEO_VISIBILITY_VOLCES_ALLOWED_HOSTS')))))
+                : null,
+            'dashscope' => env('GEO_VISIBILITY_DASHSCOPE_ALLOWED_HOSTS') !== null
+                ? array_values(array_filter(array_map('trim', explode(',', (string) env('GEO_VISIBILITY_DASHSCOPE_ALLOWED_HOSTS')))))
+                : [
+                    'dashscope.aliyuncs.com',
+                    'dashscope-intl.aliyuncs.com',
+                    '*.cn-beijing.maas.aliyuncs.com',
+                    '*.ap-southeast-1.maas.aliyuncs.com',
+                    '*.cn-hongkong.maas.aliyuncs.com',
+                    '*.us-east-1.maas.aliyuncs.com',
+                    '*.eu-central-1.maas.aliyuncs.com',
+                    '*.ap-northeast-1.maas.aliyuncs.com',
+                ],
+            'openai' => env('GEO_VISIBILITY_OPENAI_ALLOWED_HOSTS') !== null
+                ? array_values(array_filter(array_map('trim', explode(',', (string) env('GEO_VISIBILITY_OPENAI_ALLOWED_HOSTS')))))
+                : [
+                    'api.openai.com',
+                ],
+        ],
     ],
 
 ];

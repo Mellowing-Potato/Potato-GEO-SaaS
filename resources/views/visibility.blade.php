@@ -11,10 +11,13 @@
         'maxQuestions'    => max(1, (int) config('geo.visibility.max_questions', 10)),
         'maxCohortQuestions' => max(1, min(20, (int) config('geo.visibility.max_cohort_questions', 20))),
         'maxSampleCount'  => max(1, min(5, (int) config('geo.visibility.max_sample_count', 3))),
+        'maxEnginesPerBatch' => max(1, min(8, (int) config('geo.visibility.max_engines_per_batch', 4))),
+        'dailyMaxCalls'   => max(1, (int) config('geo.visibility.daily_max_calls', 200)),
     ];
     $cssVersion = file_exists(public_path('geo-visibility.css')) ? \App\Support\PublicAssetVersion::for('geo-visibility.css') : time();
     $jsVersion  = file_exists(public_path('geo-visibility.js'))  ? \App\Support\PublicAssetVersion::for('geo-visibility.js')  : time();
     $sovJsVersion = file_exists(public_path('geo-visibility-sov.js')) ? \App\Support\PublicAssetVersion::for('geo-visibility-sov.js') : time();
+    $enginesJsVersion = file_exists(public_path('geo-visibility-engines.js')) ? \App\Support\PublicAssetVersion::for('geo-visibility-engines.js') : time();
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
@@ -65,7 +68,7 @@
 <main class="wrap">
     <div class="view-title">
         <h1>智能回答可见性</h1>
-        <span class="vt-sub" id="gvSub">当前接入豆包，监测品牌在 AI 回答里的曝光与信源</span>
+        <span class="vt-sub" id="gvSub">当前接入豆包（支持配置阿里云百炼与 OpenAI 官方联网引擎），监测品牌在 AI 回答里的曝光与信源</span>
     </div>
     <p class="monitoring-scope">这里观察品牌是否出现在智能回答及其信源中；结果与站点的爬虫访问量分别统计。</p>
 
@@ -163,6 +166,24 @@
             </div>
         </div>
 
+        <div class="panel" id="multiEngineComparisonPanel">
+            <div class="panel-head">
+                <h2 tabindex="-1">同问题多引擎并排对比</h2>
+                <span class="pill warn" id="comparisonSamplingBadge">供应商联网 API 采样（非消费端 App 排名）</span>
+                <span class="hint">按题目并排对照各引擎回答证据、正文引用与检索参考计数；不计算跨引擎综合评分</span>
+                <div class="spacer"></div>
+                <div class="toolbar">
+                    <select id="comparisonGroupSelect" aria-label="选择多引擎对比批次" disabled>
+                        <option value="">正在加载对比批次…</option>
+                    </select>
+                    <button type="button" class="btn ghost" id="refreshComparisonBtn">刷新对比</button>
+                </div>
+            </div>
+            <div class="panel-body" id="multiEngineComparisonHost">
+                <div class="state-tpl"><div class="st-icon">○</div><p>正在加载同问题多引擎并排对比…</p></div>
+            </div>
+        </div>
+
         <div class="panel">
             <div class="panel-head"><h2 tabindex="-1">监测历史</h2><div class="spacer"></div>
                 <button class="btn ghost" id="refreshBtn">刷新</button>
@@ -186,6 +207,82 @@
 
     <!-- ============ 二、发起监测 ============ -->
     <section id="sec-new">
+        <div class="panel" id="engineConnectionsPanel">
+            <div class="panel-head">
+                <h2 tabindex="-1">多引擎监测连接管理（BYOK）</h2>
+                <span class="hint">仅允许官方 Responses 联网搜索接口；密钥加密存储、界面仅显脱敏掩码，新增或保存不会自动启用或自动发起付费探针</span>
+                <div class="spacer"></div>
+                <div class="toolbar">
+                    <span class="pill neutral" id="engineConnectionsBadge">读取中</span>
+                    <button type="button" class="btn ghost" id="refreshEngineConnectionsBtn">刷新连接</button>
+                    <button type="button" class="btn ghost" id="toggleEngineConnFormBtn" aria-expanded="false">新增监测连接</button>
+                </div>
+            </div>
+            <div class="panel-body">
+                <div class="gv-budget-box" id="engineDailyBudgetBanner" aria-live="polite">正在读取今日工作区监测调用预算…</div>
+                <p class="form-msg" id="engineConnectionMsg" role="status" aria-live="polite"></p>
+                <div class="gv-conn-list" id="engineConnectionsListHost">
+                    <div class="state-tpl"><div class="st-icon">○</div><p>正在加载可用监测连接…</p></div>
+                </div>
+                <form id="engineConnectionForm" class="run-form gv-conn-form" hidden>
+                    <div class="gv-comp-header">
+                        <strong id="engineConnFormTitle">新增官方联网监测连接</strong>
+                        <button type="button" class="btn ghost" id="cancelEngineConnEditBtn">收起表单</button>
+                    </div>
+                    <div class="gv-form-grid">
+                        <label class="fld" for="engineConnProvider">
+                            <span class="fld-label">供应商（必填，仅官方联网搜索）</span>
+                            <select id="engineConnProvider">
+                                <option value="volces">火山方舟（豆包 Responses）</option>
+                                <option value="dashscope">阿里云百炼（通义 Responses）</option>
+                                <option value="openai">OpenAI（Responses）</option>
+                            </select>
+                        </label>
+                        <label class="fld" for="engineConnLabel">
+                            <span class="fld-label">连接名称</span>
+                            <input type="text" id="engineConnLabel" maxlength="120" placeholder="例如：阿里云百炼千问联网">
+                        </label>
+                        <label class="fld" for="engineConnModel">
+                            <span class="fld-label">模型名称（必填）</span>
+                            <input type="text" id="engineConnModel" maxlength="120" placeholder="例如：doubao-seed-2-0-lite-260215" required>
+                        </label>
+                    </div>
+                    <div class="gv-form-grid">
+                        <label class="fld" for="engineConnBaseUrl">
+                            <span class="fld-label">官方 HTTPS 接入地址（必填，严格校验分供应商白名单）</span>
+                            <input type="url" id="engineConnBaseUrl" maxlength="2048" placeholder="https://ark.cn-beijing.volces.com/api/v3" required>
+                            <span class="fld-help" id="engineConnHostHint">仅允许对应供应商官方 HTTPS 域名，跨供应商主机将被拒绝。</span>
+                        </label>
+                        <label class="fld" for="engineConnApiKey">
+                            <span class="fld-label" id="engineConnApiKeyLabel">API Key（必填，加密保存）</span>
+                            <input type="password" id="engineConnApiKey" maxlength="500" autocomplete="off" placeholder="填入该供应商 API Key">
+                            <span class="fld-help" id="engineConnApiKeyHelp">界面仅展示脱敏尾号；修改供应商或接入地址时必须重新输入新 Key。</span>
+                        </label>
+                    </div>
+                    <div class="gv-form-grid">
+                        <label class="fld" for="engineConnLocale">
+                            <span class="fld-label">默认语言/地区</span>
+                            <select id="engineConnLocale">
+                                <option value="zh-CN" selected>中文（zh-CN）</option>
+                                <option value="en-US">英文（en-US）</option>
+                            </select>
+                        </label>
+                        <label class="fld" for="engineConnRegion">
+                            <span class="fld-label">接入地域备注（可选）</span>
+                            <input type="text" id="engineConnRegion" maxlength="64" placeholder="例如：cn-beijing">
+                        </label>
+                    </div>
+                    <label class="gv-check-row" for="engineConnIsActive">
+                        <input type="checkbox" id="engineConnIsActive">
+                        <span>保存后启用此监测连接（新增默认不自动启用；保存不会自动发送付费联网测试）</span>
+                    </label>
+                    <div class="form-actions">
+                        <button type="submit" class="btn primary" id="saveEngineConnBtn">保存监测连接</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         <div class="panel" id="cohortRunPanel">
             <div class="panel-head">
                 <h2 tabindex="-1">按固定问集发起可比采样</h2>
@@ -221,6 +318,7 @@
                             </select>
                         </label>
                     </div>
+                    <div class="gv-engine-picker" id="cohortEnginePickerHost"></div>
                     <div class="gv-budget-box" id="cohortBudgetPreview" aria-live="polite">
                         请先在下方创建并确认保存当前项目的固定问集，即可在此预览本轮计划样本总数与配置版本。
                     </div>
@@ -302,6 +400,8 @@
                         </div>
                         <div class="suggestion-list" id="suggestionList"></div>
                     </div>
+                    <div class="gv-engine-picker" id="freeRunEnginePickerHost"></div>
+                    <div class="gv-budget-box" id="freeRunBudgetPreview" aria-live="polite" hidden></div>
                     <div class="form-actions">
                         <button type="submit" class="btn primary" id="submitBtn" disabled>发起监测</button>
                     </div>
@@ -329,5 +429,6 @@
 <script src="/geo-page-navigation.js?v={{ \App\Support\PublicAssetVersion::for('geo-page-navigation.js') }}" defer></script>
 <script src="/geo-visibility.js?v={{ $jsVersion }}" defer></script>
 <script src="/geo-visibility-sov.js?v={{ $sovJsVersion }}" defer></script>
+<script src="/geo-visibility-engines.js?v={{ $enginesJsVersion }}" defer></script>
 </body>
 </html>

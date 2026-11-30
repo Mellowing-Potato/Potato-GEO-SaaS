@@ -82,6 +82,10 @@ final class ProjectCompletionEvidence
             ->where('tenant_id', $project->tenant_id)
             ->where('project_id', $project->id)
             ->where('status', AiVisibilityRun::STATUS_COMPLETED)
+            ->where(static function ($query): void {
+                $query->whereNull('search_performed')
+                    ->orWhere('search_performed', true);
+            })
             ->where('completed_at', '>', $publishedAt)
             ->exists()) {
             return true;

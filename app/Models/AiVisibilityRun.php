@@ -49,6 +49,12 @@ class AiVisibilityRun extends Model
         'planned_samples',
         'locale',
         'config_version',
+        'visibility_connection_id',
+        'engine_key',
+        'engine_label',
+        'protocol_version',
+        'search_performed',
+        'comparison_group_id',
         'status',
         'provider',
         'model',
@@ -79,6 +85,8 @@ class AiVisibilityRun extends Model
             'is_branded' => 'boolean',
             'sample_no' => 'integer',
             'planned_samples' => 'integer',
+            'visibility_connection_id' => 'integer',
+            'search_performed' => 'boolean',
             'upstream_cost_fen' => 'float',
             'prompt_tokens' => 'integer',
             'completion_tokens' => 'integer',
@@ -116,6 +124,11 @@ class AiVisibilityRun extends Model
     public function questionSetVersion(): BelongsTo
     {
         return $this->belongsTo(AiVisibilityQuestionSetVersion::class, 'question_set_version_id');
+    }
+
+    public function visibilityConnection(): BelongsTo
+    {
+        return $this->belongsTo(AiVisibilityConnection::class, 'visibility_connection_id');
     }
 
     public function isTerminal(): bool

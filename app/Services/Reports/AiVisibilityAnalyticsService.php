@@ -205,6 +205,10 @@ final class AiVisibilityAnalyticsService
                 'content_hash' => $version?->content_hash,
                 'locale' => $latestRun->locale ?? $version?->locale ?? 'zh-CN',
                 'config_version' => (string) $latestRun->config_version,
+                'visibility_connection_id' => $latestRun->visibility_connection_id,
+                'engine_key' => $latestRun->engine_key,
+                'engine_label' => $latestRun->engine_label,
+                'protocol_version' => $latestRun->protocol_version,
                 'provider' => $latestRun->provider,
                 'model' => $latestRun->model,
                 'latest_run_at' => optional($latestRun->created_at)->toIso8601String(),
@@ -477,6 +481,10 @@ final class AiVisibilityAnalyticsService
 
     private function isQualifiedRun(AiVisibilityRun $run): bool
     {
+        if ($run->search_performed === false || data_get($run->metadata, 'search_performed') === false) {
+            return false;
+        }
+
         return $run->status === AiVisibilityRun::STATUS_COMPLETED
             && trim((string) $run->answer_text) !== '';
     }

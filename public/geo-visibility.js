@@ -226,6 +226,18 @@
       body: JSON.stringify(body || {})
     });
   }
+  function apiDelete(path) {
+    return apiReq(path, { method: 'DELETE' });
+  }
+  function enginesModule() {
+    return window.GEO_VISIBILITY_ENGINES || null;
+  }
+  function activeEnginesContext() {
+    var mod = enginesModule();
+    return mod && typeof mod.isLoaded === 'function' && mod.isLoaded() && typeof mod.getDispatchContext === 'function'
+      ? mod.getDispatchContext()
+      : null;
+  }
 
   function newIdempotencyKey(prefix) {
     if (window.crypto && typeof window.crypto.randomUUID === 'function') {
@@ -429,6 +441,13 @@
     var total = lines.length;
     var tooMany = total > MAX_QUESTIONS;
     var tooLong = lines.some(function (question) { return question.length > 500; });
+    var engCtx = activeEnginesContext();
+    var freeEngineCount = engCtx ? engCtx.selectedIds.length : 1;
+    var plannedFreeCalls = total * freeEngineCount;
+    var freeNoEngine = Boolean(engCtx && freeEngineCount < 1);
+    var freeTooManyEngines = Boolean(engCtx && freeEngineCount > engCtx.maxEngines);
+    var freeOverDaily = Boolean(engCtx && total > 0 && plannedFreeCalls > engCtx.remainingToday);
+    var freeBudgetBlocked = freeNoEngine || freeTooManyEngines || freeOverDaily;
     if (count) {
       count.textContent = tooMany
         ? '已填写 ' + total + ' 个问题，超过最多 ' + MAX_QUESTIONS + ' 个的限制，请删减后再提交。'
@@ -437,8 +456,24 @@
           : '已填写 ' + total + ' 个问题。提交后每个问题独立执行并记录用量。');
       count.className = 'fld-help cost-help' + (tooMany || tooLong ? ' err' : '');
     }
+    var freePreview = $('#freeRunBudgetPreview');
+    if (freePreview && engCtx) {
+      freePreview.hidden = false;
+      freePreview.className = 'gv-budget-box' + (freeBudgetBlocked ? ' gv-budget-over' : '');
+      var warnLine = freeNoEngine
+        ? '<div class="form-msg err">请至少勾选 1 个已启用监测引擎连接。</div>'
+        : (freeTooManyEngines
+          ? '<div class="form-msg err">单次最多同时勾选 ' + esc(engCtx.maxEngines) + ' 个监测引擎。</div>'
+          : (freeOverDaily
+            ? '<div class="form-msg err">计划调用数（' + esc(plannedFreeCalls) + ' 次）超出今日剩余硬上限（' + esc(engCtx.remainingToday) + ' 次），已禁用提交。</div>'
+            : ''));
+      freePreview.innerHTML =
+        '<div><strong>实时调用预算：问题数 ' + esc(total) + ' × 引擎数 ' + esc(freeEngineCount) + ' × 重复采样次数 1 = 总计划调用数 ' + esc(plannedFreeCalls) + '</strong></div>' +
+        '<div>今日剩余硬上限：<strong>' + esc(engCtx.remainingToday) + '</strong> / ' + esc(engCtx.dailyMaxCalls) + ' 次（今日已用 ' + esc(engCtx.usedToday) + ' 次，含待核对未知 ' + esc(engCtx.unknownToday) + ' 次）</div>' +
+        warnLine;
+    }
     if (submit && project && !project.disabled) {
-      submit.disabled = !monitoringConfigured || visibilitySubmitInFlight || tooMany || tooLong;
+      submit.disabled = !monitoringConfigured || visibilitySubmitInFlight || tooMany || tooLong || freeBudgetBlocked;
     }
     renderQuestionSuggestions();
     syncCohortSubmitState();
@@ -552,15 +587,22 @@
     return '';
   }
   function fmtCohortRunMeta(r) {
-    if (!r || r.question_set_version_id == null) return '';
-    var parts = ['固定问集版本 #' + esc(r.question_set_version_id)];
-    if (r.sample_no != null) {
-      parts.push('第 ' + esc(r.sample_no) + '/' + esc(r.planned_samples || 1) + ' 次采样');
+    if (!r) return '';
+    var parts = [];
+    if (r.engine_label && (r.visibility_connection_id != null || r.comparison_group_id != null)) {
+      parts.push('引擎 ' + esc(r.engine_label));
     }
-    var bh = fmtBrandHint(r.is_branded, r.brand_type);
-    if (bh) parts.push(bh);
-    if (r.intent_tier) parts.push(fmtIntentTier(r.intent_tier));
-    if (r.config_version) parts.push(esc(r.config_version));
+    if (r.question_set_version_id != null) {
+      parts.push('固定问集版本 #' + esc(r.question_set_version_id));
+      if (r.sample_no != null) {
+        parts.push('第 ' + esc(r.sample_no) + '/' + esc(r.planned_samples || 1) + ' 次采样');
+      }
+      var bh = fmtBrandHint(r.is_branded, r.brand_type);
+      if (bh) parts.push(bh);
+      if (r.intent_tier) parts.push(fmtIntentTier(r.intent_tier));
+      if (r.config_version) parts.push(esc(r.config_version));
+    }
+    if (!parts.length) return '';
     return '<div class="gv-meta-line">' + parts.join(' · ') + '</div>';
   }
   function fmtPct(rate) {
@@ -597,6 +639,15 @@
 
   /* ---------------- 监测历史列表 ---------------- */
   var monitoringConfigured = false;
+  var listConfiguredFlag = false;
+  var externalConfiguredFlag = null;
+  function recomputeMonitoringConfigured() {
+    monitoringConfigured = externalConfiguredFlag !== null
+      ? Boolean(listConfiguredFlag || externalConfiguredFlag)
+      : Boolean(listConfiguredFlag);
+    var configNotice = $('#monitoringConfigNotice');
+    if (configNotice) configNotice.hidden = monitoringConfigured;
+  }
   var listState = { page: 1, perPage: 20 };
   var listSignature = '';
   var listRequestSeq = 0;
@@ -612,9 +663,8 @@
       // 翻页、手动刷新和后台刷新可能同时在途。只允许最后发出的请求更新列表，
       // 避免慢响应把新页或新状态覆盖回旧内容。
       if (requestSeq !== listRequestSeq) return;
-      monitoringConfigured = d && d.configured === true;
-      var configNotice = $('#monitoringConfigNotice');
-      if (configNotice) configNotice.hidden = monitoringConfigured;
+      listConfiguredFlag = Boolean(d && d.configured === true);
+      recomputeMonitoringConfigured();
       updateQuestionCount();
       var nextSignature = JSON.stringify({ data: d && d.data, meta: d && d.meta });
       if (nextSignature !== listSignature) {
@@ -934,6 +984,25 @@
       if (!lines.length) { if (msg) msg.textContent = '请至少填写一个问题'; return; }
       if (lines.length > MAX_QUESTIONS) { if (msg) msg.textContent = '一次最多提交 ' + MAX_QUESTIONS + ' 个问题，请删减后再试。'; return; }
       if (lines.some(function (question) { return question.length > 500; })) { if (msg) msg.textContent = '每个问题最多 500 字，请缩短后再试。'; return; }
+      var freeEngMod = window.GEO_VISIBILITY_ENGINES || null;
+      var freeEngCtx = freeEngMod && typeof freeEngMod.isLoaded === 'function' && freeEngMod.isLoaded() && typeof freeEngMod.getDispatchContext === 'function'
+        ? freeEngMod.getDispatchContext()
+        : null;
+      var frozenFreeConnIds = freeEngCtx ? freeEngCtx.selectedIds.slice() : null;
+      if (freeEngCtx) {
+        if (!frozenFreeConnIds.length) {
+          if (msg) { msg.textContent = '请至少勾选 1 个已启用监测引擎连接。'; msg.className = 'form-msg err'; }
+          return;
+        }
+        if (frozenFreeConnIds.length > freeEngCtx.maxEngines) {
+          if (msg) { msg.textContent = '单次最多勾选 ' + freeEngCtx.maxEngines + ' 个监测引擎。'; msg.className = 'form-msg err'; }
+          return;
+        }
+        if (lines.length * frozenFreeConnIds.length > freeEngCtx.remainingToday) {
+          if (msg) { msg.textContent = '计划总调用数超出今日剩余硬上限（剩余 ' + freeEngCtx.remainingToday + ' 次），请缩减问题数或引擎数。'; msg.className = 'form-msg err'; }
+          return;
+        }
+      }
       // 用户主动发起新一轮后，表单提示应只属于新请求；旧批次仍在后台运行并保留在历史里。
       stopSubmittedBatchTracking(true);
       if (msg) msg.textContent = '提交中…';
@@ -949,6 +1018,9 @@
       if (q) q.disabled = true;
       renderQuestionSuggestions();
       var payload = { project_id: pid, questions: lines };
+      if (frozenFreeConnIds) {
+        payload.connection_ids = frozenFreeConnIds;
+      }
       var pendingRequest;
       var claimReady = false;
       try { pendingRequest = pendingIdempotencyRequest('visibility-run', payload); }
@@ -967,8 +1039,13 @@
         .then(function (claim) {
           if (!claim || claim.ok !== true) throw new Error('监测请求认领失败，本次未发送。');
           adoptClaimedVisibilityKey(pendingRequest, claim.request_key);
-          if (Number(proj && proj.value) !== pid || !q || q.value !== submittedQuestionText) {
-            throw new Error('监测项目或问题已变化，本次未发送付费请求。');
+          var latestFreeEngMod = window.GEO_VISIBILITY_ENGINES || null;
+          var latestFreeEngCtx = latestFreeEngMod && typeof latestFreeEngMod.isLoaded === 'function' && latestFreeEngMod.isLoaded() && typeof latestFreeEngMod.getDispatchContext === 'function'
+            ? latestFreeEngMod.getDispatchContext()
+            : null;
+          var freeConnChanged = Boolean(frozenFreeConnIds && (!latestFreeEngCtx || JSON.stringify(latestFreeEngCtx.selectedIds) !== JSON.stringify(frozenFreeConnIds)));
+          if (Number(proj && proj.value) !== pid || !q || q.value !== submittedQuestionText || freeConnChanged) {
+            throw new Error('监测项目、问题或所选引擎已变化，本次未发送付费请求。');
           }
           claimReady = true;
           return apiPost('/api/v1/visibility/runs', payload, pendingRequest.key);
@@ -994,6 +1071,9 @@
           }
           if (sameProject && sameQuestions && q) q.value = '';
           loadList({ background: true });
+          if (sameProject && window.GEO_VISIBILITY_ENGINES && typeof window.GEO_VISIBILITY_ENGINES.onBatchSubmitted === 'function') {
+            window.GEO_VISIBILITY_ENGINES.onBatchSubmitted(pid, d);
+          }
           return apiPost('/api/v1/visibility/runs/seen', { request_key: pendingRequest.key })
             .then(function (seen) {
               if (!seen || seen.ok !== true) throw new Error('送达确认失败');
@@ -1168,6 +1248,9 @@
       if (window.GEO_VISIBILITY_SOV && typeof window.GEO_VISIBILITY_SOV.onProjectChange === 'function') {
         window.GEO_VISIBILITY_SOV.onProjectChange(null);
       }
+      if (enginesModule() && typeof enginesModule().onProjectChange === 'function') {
+        enginesModule().onProjectChange(null);
+      }
       return;
     }
 
@@ -1179,6 +1262,9 @@
     }
     if (window.GEO_VISIBILITY_SOV && typeof window.GEO_VISIBILITY_SOV.onProjectChange === 'function') {
       window.GEO_VISIBILITY_SOV.onProjectChange(cohortState.projectId);
+    }
+    if (enginesModule() && typeof enginesModule().onProjectChange === 'function') {
+      enginesModule().onProjectChange(cohortState.projectId);
     }
   }
 
@@ -1299,6 +1385,12 @@
     var qCount = Number(verMeta.question_count) || 0;
     var brandedCount = Number(verMeta.branded_count) || 0;
     var unbrandedCount = Number(verMeta.unbranded_count) || Math.max(0, qCount - brandedCount);
+    var engCtx = activeEnginesContext();
+    var engineCount = engCtx ? engCtx.selectedIds.length : 1;
+    var selectedConnectionIds = engCtx ? engCtx.selectedIds.slice() : null;
+    var plannedTotalRuns = qCount * engineCount * sampleCount;
+    var overDailyCap = Boolean(engCtx && plannedTotalRuns > engCtx.remainingToday);
+    var invalidEngineCount = Boolean(engCtx && (engineCount < 1 || engineCount > engCtx.maxEngines));
     return {
       questionSetId: Number(setObj.id),
       questionSetName: String(setObj.name || ''),
@@ -1308,10 +1400,15 @@
       questionCount: qCount,
       brandedCount: brandedCount,
       unbrandedCount: unbrandedCount,
+      engineCount: engineCount,
+      selectedConnectionIds: selectedConnectionIds,
       sampleCount: sampleCount,
-      plannedTotalRuns: qCount * sampleCount,
-      plannedBrandedRuns: brandedCount * sampleCount,
-      plannedUnbrandedRuns: unbrandedCount * sampleCount
+      plannedTotalRuns: plannedTotalRuns,
+      plannedBrandedRuns: brandedCount * engineCount * sampleCount,
+      plannedUnbrandedRuns: unbrandedCount * engineCount * sampleCount,
+      overDailyCap: overDailyCap,
+      invalidEngineCount: invalidEngineCount,
+      budgetBlocked: overDailyCap || invalidEngineCount
     };
   }
 
@@ -1320,6 +1417,7 @@
     var budget = selectedCohortBudget();
     if (!budget) {
       if (preview) {
+        preview.className = 'gv-budget-box';
         preview.innerHTML = '当前项目还没有固定问集。请先在下方「固定问集管理」录入或导入核心问题并人工确认保存版本。';
       }
       if (label) label.textContent = '我已核对问集版本、配置版本与总计划样本数，确认冻结本轮调用预算';
@@ -1327,21 +1425,49 @@
       syncCohortSubmitState();
       return;
     }
+    var engCtx = activeEnginesContext();
     var cfg = cohortState.configPreview || {};
-    var cfgLine = cfg.configured && cfg.config_version
-      ? ('模型 <strong>' + esc(cfg.model || '已配置') + '</strong> · 配置版本 <strong>' + esc(cfg.config_version) + '</strong>')
-      : '尚未配置豆包监测模型（需先在设置中完成配置后方可发起）';
+    var cfgLine = engCtx
+      ? (engCtx.selectedSummaries.length
+        ? engCtx.selectedSummaries.map(function (item) {
+            return '<strong>' + esc(item.label) + '</strong>（' + esc(item.model) + ' · <span class="gv-mono">' + esc(item.configVersion || '—') + '</span>）';
+          }).join('；')
+        : '<span class="form-msg err">尚未勾选任何已启用监测连接</span>')
+      : (cfg.configured && cfg.config_version
+        ? ('模型 <strong>' + esc(cfg.model || '已配置') + '</strong> · 配置版本 <strong>' + esc(cfg.config_version) + '</strong>')
+        : '尚未配置豆包监测模型（需先在设置中完成配置后方可发起）');
     if (preview) {
-      preview.innerHTML =
-        '<div><strong>本轮计划总样本数：' + esc(budget.questionCount) + ' 题 × ' + esc(budget.sampleCount) + ' 次采样 = ' + esc(budget.plannedTotalRuns) + ' 次独立联网监测</strong></div>' +
-        '<div>分组计划：含品牌词 ' + esc(budget.plannedBrandedRuns) + ' 次 · 非品牌词 ' + esc(budget.plannedUnbrandedRuns) + ' 次 · 问集版本 v' + esc(budget.versionNumber) + '（' + esc(budget.locale) + '）</div>' +
-        '<div>冻结配置：' + cfgLine + '</div>' +
-        '<div class="muted">每次采样独立入队、独立保存回执与连接快照；若网络异常导致上游结果未知，将记为「待核对」，绝不自动重发扣费。</div>';
+      preview.className = 'gv-budget-box' + (budget.budgetBlocked ? ' gv-budget-over' : '');
+      if (engCtx) {
+        var blockReason = budget.invalidEngineCount
+          ? (budget.engineCount < 1
+            ? '<div class="form-msg err">请至少勾选 1 个已启用监测连接后再确认预算。</div>'
+            : '<div class="form-msg err">单次最多同时勾选 ' + esc(engCtx.maxEngines) + ' 个监测引擎。</div>')
+          : (budget.overDailyCap
+            ? '<div class="form-msg err">本轮计划调用数（' + esc(budget.plannedTotalRuns) + ' 次）超过今日剩余硬上限（' + esc(engCtx.remainingToday) + ' 次），已禁用提交。</div>'
+            : '');
+        preview.innerHTML =
+          '<div><strong>本轮计划总样本数：问题数 ' + esc(budget.questionCount) + ' × 引擎数 ' + esc(budget.engineCount) + ' × 重复采样次数 ' + esc(budget.sampleCount) + ' = 总计划调用数 ' + esc(budget.plannedTotalRuns) + '</strong></div>' +
+          '<div>今日调用硬上限：剩余 <strong>' + esc(engCtx.remainingToday) + '</strong> / ' + esc(engCtx.dailyMaxCalls) + ' 次（今日已用 ' + esc(engCtx.usedToday) + ' 次，含待核对未知 ' + esc(engCtx.unknownToday) + ' 次）</div>' +
+          '<div>分组计划：含品牌词 ' + esc(budget.plannedBrandedRuns) + ' 次 · 非品牌词 ' + esc(budget.plannedUnbrandedRuns) + ' 次 · 问集版本 v' + esc(budget.versionNumber) + '（' + esc(budget.locale) + '）</div>' +
+          '<div>各引擎独立切片配置（严禁跨引擎混算）：' + cfgLine + '</div>' +
+          blockReason +
+          '<div class="muted">每次「问题 × 引擎 × 采样序号」独立入队、独立保存连接快照与回执；一个引擎超时待核对不影响同组其他引擎完成，且绝不自动重发扣费。</div>';
+      } else {
+        preview.innerHTML =
+          '<div><strong>本轮计划总样本数：' + esc(budget.questionCount) + ' 题 × ' + esc(budget.sampleCount) + ' 次采样 = ' + esc(budget.plannedTotalRuns) + ' 次独立联网监测</strong></div>' +
+          '<div>分组计划：含品牌词 ' + esc(budget.plannedBrandedRuns) + ' 次 · 非品牌词 ' + esc(budget.plannedUnbrandedRuns) + ' 次 · 问集版本 v' + esc(budget.versionNumber) + '（' + esc(budget.locale) + '）</div>' +
+          '<div>冻结配置：' + cfgLine + '</div>' +
+          '<div class="muted">每次采样独立入队、独立保存回执与连接快照；若网络异常导致上游结果未知，将记为「待核对」，绝不自动重发扣费。</div>';
+      }
     }
     if (label) {
       label.innerHTML = '我已核对问集版本 v' + esc(budget.versionNumber) + ' 与冻结配置，确认本轮最多执行 <strong>' + esc(budget.plannedTotalRuns) + '</strong> 次独立调用';
     }
-    if (budgetCheck) budgetCheck.disabled = visibilitySubmitInFlight || !monitoringConfigured;
+    if (budgetCheck) {
+      if (budget.budgetBlocked) budgetCheck.checked = false;
+      budgetCheck.disabled = visibilitySubmitInFlight || !monitoringConfigured || Boolean(budget.budgetBlocked);
+    }
     syncCohortSubmitState();
   }
 
@@ -1350,14 +1476,15 @@
     var setSelect = $('#cohortSetSelect'), verSelect = $('#cohortVersionSelect'), sampleSelect = $('#cohortSampleCount');
     var cohortProj = $('#cohortProjectId'), summaryProj = $('#summaryProjectId');
     var budget = selectedCohortBudget();
+    var blocked = Boolean(budget && budget.budgetBlocked);
     if (cohortProj) cohortProj.disabled = visibilitySubmitInFlight || !projectState.list.length;
     if (summaryProj) summaryProj.disabled = visibilitySubmitInFlight || !projectState.list.length;
     if (setSelect) setSelect.disabled = visibilitySubmitInFlight || !cohortState.sets.length;
     if (verSelect) verSelect.disabled = visibilitySubmitInFlight || !budget;
     if (sampleSelect) sampleSelect.disabled = visibilitySubmitInFlight;
-    if (budgetCheck) budgetCheck.disabled = visibilitySubmitInFlight || !monitoringConfigured || !budget;
+    if (budgetCheck) budgetCheck.disabled = visibilitySubmitInFlight || !monitoringConfigured || !budget || blocked;
     if (cohortSubmit) {
-      cohortSubmit.disabled = !monitoringConfigured || visibilitySubmitInFlight || !budget || !(budgetCheck && budgetCheck.checked);
+      cohortSubmit.disabled = !monitoringConfigured || visibilitySubmitInFlight || !budget || blocked || !(budgetCheck && budgetCheck.checked);
     }
   }
 
@@ -1900,6 +2027,14 @@
         if (msg) { msg.textContent = '请先选择有效的项目与固定问集版本。'; msg.className = 'form-msg err'; }
         return;
       }
+      if (budget.invalidEngineCount) {
+        if (msg) { msg.textContent = '请勾选有效数量的活跃监测引擎连接。'; msg.className = 'form-msg err'; }
+        return;
+      }
+      if (budget.overDailyCap) {
+        if (msg) { msg.textContent = '本轮计划调用数超出今日剩余硬上限，未发起任何调用。'; msg.className = 'form-msg err'; }
+        return;
+      }
       if (!budgetCheck || !budgetCheck.checked) {
         if (msg) { msg.textContent = '请先勾选确认本轮冻结的总样本调用预算。'; msg.className = 'form-msg err'; }
         return;
@@ -1923,6 +2058,9 @@
         budget_confirmed: true,
         budget_max_runs: budget.plannedTotalRuns
       };
+      if (budget.selectedConnectionIds) {
+        payload.connection_ids = budget.selectedConnectionIds.slice();
+      }
       var pendingRequest;
       var claimReady = false;
       try { pendingRequest = pendingIdempotencyRequest('visibility-cohort-run', payload); }
@@ -1940,8 +2078,9 @@
           if (!claim || claim.ok !== true) throw new Error('监测请求认领失败，本次未发送。');
           adoptClaimedVisibilityKey(pendingRequest, claim.request_key);
           var latestBudget = selectedCohortBudget();
+          var connChanged = Boolean(budget.selectedConnectionIds && (!latestBudget || !latestBudget.selectedConnectionIds || JSON.stringify(latestBudget.selectedConnectionIds) !== JSON.stringify(budget.selectedConnectionIds)));
           if (Number(currentProjectId()) !== pid || !latestBudget
-            || latestBudget.versionId !== budget.versionId || latestBudget.sampleCount !== budget.sampleCount) {
+            || latestBudget.versionId !== budget.versionId || latestBudget.sampleCount !== budget.sampleCount || connChanged) {
             throw new Error('监测项目或固定问集采样配置已变化，本次未发送付费请求。');
           }
           claimReady = true;
@@ -1967,6 +2106,9 @@
             loadCohortsSummary(pid, { background: true });
             if (window.GEO_VISIBILITY_SOV && typeof window.GEO_VISIBILITY_SOV.refresh === 'function') {
               window.GEO_VISIBILITY_SOV.refresh(pid, { background: true });
+            }
+            if (enginesModule() && typeof enginesModule().onBatchSubmitted === 'function') {
+              enginesModule().onBatchSubmitted(pid, d);
             }
           }
           return apiPost('/api/v1/visibility/runs/seen', { request_key: pendingRequest.key })
@@ -2055,6 +2197,9 @@
       hideGuard();
       loadList();
       loadProjectChoices();
+      if (enginesModule() && typeof enginesModule().bootstrap === 'function') {
+        enginesModule().bootstrap();
+      }
     }).catch(function (e) {
       if (e !== 'redirect') showGuard('error');
     });
@@ -2074,9 +2219,25 @@
     apiGet: apiGet,
     apiPost: apiPost,
     apiPatch: apiPatch,
+    apiDelete: apiDelete,
     currentProjectId: currentProjectId,
     visibilityOwner: visibilityOwner,
     openDetail: openDetail,
+    isSubmitInFlight: function () { return visibilitySubmitInFlight; },
+    setExternalConfigured: function (configured) {
+      externalConfiguredFlag = Boolean(configured);
+      recomputeMonitoringConfigured();
+      updateQuestionCount();
+      updateCohortBudgetPreview();
+      syncCohortSubmitState();
+    },
+    notifyEnginesChanged: function () {
+      var budgetCheck = $('#cohortBudgetConfirmed');
+      if (budgetCheck) budgetCheck.checked = false;
+      updateQuestionCount();
+      updateCohortBudgetPreview();
+      syncCohortSubmitState();
+    },
     esc: esc,
     fmtInt: fmtInt,
     fmtPct: fmtPct,

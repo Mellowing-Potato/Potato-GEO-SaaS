@@ -6,6 +6,10 @@ use App\Contracts\Outbound\HostResolver;
 use App\Contracts\Outbound\OutboundTransport;
 use App\Http\Controllers\Api\V1\SkillExecutionController;
 use App\Services\Content\UrlImportProcessingService;
+use App\Services\Geo\AiVisibility\DashScopeResponsesVisibilityAdapter;
+use App\Services\Geo\AiVisibility\DoubaoArkResponsesClient;
+use App\Services\Geo\AiVisibility\OpenAiResponsesVisibilityAdapter;
+use App\Services\Geo\AiVisibility\VolcesArkVisibilityAdapter;
 use App\Services\Knowledge\DocumentIngestionService;
 use App\Services\Outbound\FinalOutboundSecurityPolicy;
 use App\Services\Outbound\SafeOutboundHttpClient;
@@ -50,6 +54,10 @@ class OutboundEntryPointGuardTest extends TestCase
         '竞品推荐官网抓取' => SkillExecutionController::class,
         '客户官网 GEO 技术体检抓取' => ClientSiteTechnicalAuditService::class,
         '客户官网 llms.txt 公开地址校验' => LlmsTxtDraftBuilder::class,
+        'AI 可见性火山方舟客户端' => DoubaoArkResponsesClient::class,
+        'AI 可见性火山方舟适配器' => VolcesArkVisibilityAdapter::class,
+        'AI 可见性阿里云百炼适配器' => DashScopeResponsesVisibilityAdapter::class,
+        'AI 可见性 OpenAI Responses 适配器' => OpenAiResponsesVisibilityAdapter::class,
     ];
 
     public function test_global_http_factory_is_not_replaced(): void

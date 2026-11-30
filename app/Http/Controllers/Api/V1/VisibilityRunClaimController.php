@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AiVisibilityRun;
 use App\Models\ApiIdempotencyKey;
 use App\Services\Api\IdempotencyService;
+use App\Services\Geo\AiVisibility\AiVisibilityConnectionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +17,7 @@ class VisibilityRunClaimController extends Controller
 {
     private const ROUTE = 'api/v1/visibility/runs';
 
-    public function claim(Request $request): JsonResponse
+    public function claim(Request $request, AiVisibilityConnectionService $connections): JsonResponse
     {
         abort_unless(config('geo.visibility_panel_enabled'), 404);
         $rawPayload = $request->input('payload');
@@ -32,30 +33,44 @@ class VisibilityRunClaimController extends Controller
             ]);
         }
 
+        $maxEngines = max(1, min(8, (int) config('geo.visibility.max_engines_per_batch', 4)));
+
         if ($isCohortMode) {
-            $allowedKeys = ['project_id', 'question_set_id', 'question_set_version_id', 'sample_count', 'budget_confirmed', 'budget_max_runs'];
+            $allowedKeys = ['project_id', 'question_set_id', 'question_set_version_id', 'sample_count', 'connection_ids', 'budget_confirmed', 'budget_max_runs'];
             $unexpected = array_diff(array_keys($rawPayload), $allowedKeys);
             if ($unexpected !== []) {
                 throw ValidationException::withMessages(['payload' => '请求包含未授权的参数字段。']);
             }
             $maxCohortQuestions = max(1, min(20, (int) config('geo.visibility.max_cohort_questions', 20)));
             $maxSamples = max(1, min(5, (int) config('geo.visibility.max_sample_count', 3)));
+            $engineMultiplier = is_array($rawPayload['connection_ids'] ?? null)
+                ? max(1, min($maxEngines, count(array_unique(array_map('strval', $rawPayload['connection_ids'])))))
+                : 1;
             $validated = $request->validate([
                 'payload' => ['required', 'array'],
                 'payload.project_id' => ['required', 'integer', 'min:1'],
                 'payload.question_set_id' => ['nullable', 'integer', 'min:1'],
                 'payload.question_set_version_id' => ['required_without:payload.question_set_id', 'nullable', 'integer', 'min:1'],
                 'payload.sample_count' => ['nullable', 'integer', 'min:1', 'max:'.$maxSamples],
+                'payload.connection_ids' => ['nullable', 'array', 'min:1', 'max:'.$maxEngines],
+                'payload.connection_ids.*' => ['required', 'regex:/^(?:legacy(?::visibility)?|(?:conn:)?[1-9]\d*)$/'],
                 'payload.budget_confirmed' => ['required', 'accepted'],
-                'payload.budget_max_runs' => ['required', 'integer', 'min:1', 'max:'.($maxCohortQuestions * $maxSamples)],
+                'payload.budget_max_runs' => ['required', 'integer', 'min:1', 'max:'.($maxCohortQuestions * $engineMultiplier * $maxSamples)],
                 'request_key' => ['nullable', 'string', 'regex:/^[A-Za-z0-9_.:-]{1,160}$/'],
             ]);
         } else {
+            $allowedKeys = ['project_id', 'questions', 'connection_ids'];
+            $unexpected = array_diff(array_keys($rawPayload), $allowedKeys);
+            if ($unexpected !== []) {
+                throw ValidationException::withMessages(['payload' => '请求包含未授权的参数字段。']);
+            }
             $validated = $request->validate([
                 'payload' => ['required', 'array'],
                 'payload.project_id' => ['required', 'integer', 'min:1'],
                 'payload.questions' => ['required', 'array', 'min:1', 'max:'.max(1, (int) config('geo.visibility.max_questions', 10))],
                 'payload.questions.*' => ['required', 'string', 'max:500'],
+                'payload.connection_ids' => ['nullable', 'array', 'min:1', 'max:'.$maxEngines],
+                'payload.connection_ids.*' => ['required', 'regex:/^(?:legacy(?::visibility)?|(?:conn:)?[1-9]\d*)$/'],
                 'request_key' => ['nullable', 'string', 'regex:/^[A-Za-z0-9_.:-]{1,160}$/'],
             ]);
         }
@@ -64,16 +79,20 @@ class VisibilityRunClaimController extends Controller
         $hash = IdempotencyService::requestHash($validated['payload']);
         $candidate = $validated['request_key'] ?? 'visibility-run-'.bin2hex(random_bytes(24));
 
-        $claim = DB::transaction(function () use ($tenantId, $userId, $hash, $candidate): array {
-            DB::table('visibility_run_claims')->insertOrIgnore([
-                'tenant_id' => $tenantId, 'user_id' => $userId,
-                'request_hash' => $hash, 'request_key' => $candidate,
-                'created_at' => now(), 'updated_at' => now(),
-            ]);
-            $row = DB::table('visibility_run_claims')
-                ->where('tenant_id', $tenantId)->where('user_id', $userId)
-                ->where('request_hash', $hash)->lockForUpdate()->first();
+        if ($isCohortMode) {
+            $plannedCalls = (int) $validated['payload']['budget_max_runs'];
+        } else {
+            $uniqueQuestions = array_values(array_unique(array_filter(
+                array_map(static fn (string $q): string => trim($q), $validated['payload']['questions']),
+                static fn (string $q): bool => $q !== '',
+            )));
+            $engineCount = is_array($validated['payload']['connection_ids'] ?? null)
+                ? max(1, count(array_unique(array_map('strval', $validated['payload']['connection_ids']))))
+                : 1;
+            $plannedCalls = max(1, count($uniqueQuestions) * $engineCount);
+        }
 
+        $claim = DB::transaction(function () use ($tenantId, $userId, $hash, $candidate, $connections, $plannedCalls): array {
             // Legacy clients may have reached the paid route before claims existed.
             // Recover one exact owner/body match; multiple matches need review.
             $unseen = ApiIdempotencyKey::query()
@@ -87,6 +106,18 @@ class VisibilityRunClaimController extends Controller
             if ($unseen->count() > 1) {
                 return ['conflict' => true];
             }
+            if ($unseen->isEmpty() && $tenantId > 0) {
+                $connections->assertDailyBudgetWithinLimitLocked($tenantId, $plannedCalls);
+            }
+
+            DB::table('visibility_run_claims')->insertOrIgnore([
+                'tenant_id' => $tenantId, 'user_id' => $userId,
+                'request_hash' => $hash, 'request_key' => $candidate,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $row = DB::table('visibility_run_claims')
+                ->where('tenant_id', $tenantId)->where('user_id', $userId)
+                ->where('request_hash', $hash)->lockForUpdate()->first();
             $oldClaimResult = ApiIdempotencyKey::query()->where('tenant_id', $tenantId)
                 ->where('user_id', $userId)->where('route_key', self::ROUTE)
                 ->where('idempotency_key', $row->request_key)->first();

@@ -209,6 +209,10 @@ final class AiVisibilitySovCitationService
                 'version_number' => $version?->version_number,
                 'locale' => $latestRun->locale ?? $version?->locale ?? 'zh-CN',
                 'config_version' => $latestRun->config_version,
+                'visibility_connection_id' => $latestRun->visibility_connection_id,
+                'engine_key' => $latestRun->engine_key,
+                'engine_label' => $latestRun->engine_label,
+                'protocol_version' => $latestRun->protocol_version,
                 'entity_config_version' => $entityConfig['entity_config_version'],
                 'provider' => $latestRun->provider,
                 'model' => $latestRun->model,
@@ -401,6 +405,12 @@ final class AiVisibilitySovCitationService
      */
     private function isSearchPerformed(AiVisibilityRun $run, Collection $runSources): bool
     {
+        if ($run->search_performed === false) {
+            return false;
+        }
+        if ($run->search_performed === true) {
+            return true;
+        }
         $metadata = is_array($run->metadata) ? $run->metadata : [];
         if (array_key_exists('search_performed', $metadata) && $metadata['search_performed'] === false) {
             return false;

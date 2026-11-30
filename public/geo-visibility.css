@@ -253,3 +253,27 @@ a { color: var(--md-primary-hover); text-decoration: none; }
 .geo-visibility .gv-subhead-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--md-space-3); flex-wrap: wrap; margin-bottom: var(--md-space-3); }
 .geo-visibility .gv-subhead-bar h3 { margin: 0; }
 .geo-visibility .gv-tag-list { display: flex; flex-wrap: wrap; gap: var(--md-space-1); margin-top: var(--md-space-1); }
+
+/* GEO-01: multi-engine BYOK connections, live budget freeze, and side-by-side comparison cards. */
+.geo-visibility .gv-conn-list { display: flex; flex-direction: column; gap: var(--md-space-3); margin-bottom: var(--md-space-4); }
+.geo-visibility .gv-conn-card { padding: var(--md-space-4); border: 1px solid var(--md-border); border-radius: var(--md-radius-sm); background: var(--md-surface); display: flex; flex-direction: column; gap: var(--md-space-2); }
+.geo-visibility .gv-conn-head { display: flex; align-items: center; justify-content: space-between; gap: var(--md-space-3); flex-wrap: wrap; }
+.geo-visibility .gv-conn-title { font-size: var(--md-fs-base); font-weight: var(--md-weight-semibold); color: var(--md-text-strong); display: flex; align-items: center; gap: var(--md-space-2); flex-wrap: wrap; }
+.geo-visibility .gv-conn-meta { font-size: var(--md-fs-xs); color: var(--md-text-muted); line-height: var(--md-leading-ui); overflow-wrap: anywhere; }
+.geo-visibility .gv-conn-actions { display: flex; align-items: center; gap: var(--md-space-2); flex-wrap: wrap; }
+.geo-visibility .gv-conn-form { padding-top: var(--md-space-4); border-top: 1px solid var(--md-border-subtle); }
+.geo-visibility .gv-engine-picker { margin: 0 0 var(--md-space-4); }
+.geo-visibility .gv-engine-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--md-space-2); margin-top: var(--md-space-2); }
+.geo-visibility .gv-engine-option { display: flex; align-items: flex-start; gap: var(--md-space-2); padding: var(--md-space-3); border: 1px solid var(--md-border); border-radius: var(--md-radius-sm); background: var(--md-surface); font-size: var(--md-fs-xs); line-height: var(--md-leading-snug); color: var(--md-text-secondary); cursor: pointer; }
+.geo-visibility .gv-engine-option.is-selected { border-color: var(--md-primary-border); background: var(--md-primary-soft); color: var(--md-text-strong); }
+.geo-visibility .gv-engine-option input[type="checkbox"] { width: auto; min-height: 0; margin: var(--md-space-1) 0 0; flex: 0 0 auto; }
+.geo-visibility .gv-budget-over { border-color: var(--md-danger-border); background: var(--md-danger-soft); color: var(--md-danger-ink); }
+.geo-visibility .gv-budget-over strong { color: var(--md-danger-ink); }
+.geo-visibility .gv-cmp-disclaimer { padding: var(--md-space-3) var(--md-space-4); border: 1px solid var(--md-warning-border); border-radius: var(--md-radius-sm); background: var(--md-warning-soft); color: var(--md-warning-ink); font-size: var(--md-fs-xs); line-height: var(--md-leading-ui); }
+.geo-visibility .gv-cmp-disclaimer strong { color: var(--md-text-strong); font-weight: var(--md-weight-semibold); }
+.geo-visibility .gv-cmp-engines { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--md-space-3); }
+.geo-visibility .gv-cmp-question-card { padding: var(--md-space-4); border: 1px solid var(--md-border); border-radius: var(--md-radius-md); background: var(--md-surface); display: flex; flex-direction: column; gap: var(--md-space-3); }
+.geo-visibility .gv-cmp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: var(--md-space-3); }
+.geo-visibility .gv-cmp-cell { padding: var(--md-space-3); border: 1px solid var(--md-border-subtle); border-radius: var(--md-radius-sm); background: var(--md-surface-soft); display: flex; flex-direction: column; gap: var(--md-space-2); font-size: var(--md-fs-xs); line-height: var(--md-leading-ui); min-width: 0; }
+.geo-visibility .gv-cmp-excerpt { padding: var(--md-space-2) var(--md-space-3); border-left: 3px solid var(--md-border-strong); border-radius: var(--md-radius-xs); background: var(--md-surface); color: var(--md-text-secondary); overflow-wrap: anywhere; }
+.geo-visibility .gv-mono { font-family: var(--md-font-mono); font-size: var(--md-fs-xs); }
