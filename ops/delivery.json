@@ -1,5 +1,5 @@
 {
-  "repo": "Mellowing-Potato/Potato-GEO-SaaS",
+  "repo": "Mellowing-Potato/yanji-geo-saas",
   "internal": ["*.md", "docs/**/*.md"],
   "check": { "workflow": "tests.yml", "job": "test" },
   "review": {

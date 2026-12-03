@@ -1,6 +1,6 @@
 # 安装言及
 
-> **v0.2.0 已正式发布**：免 Docker 便携版与双架构 Docker 镜像均已更新至 `v0.2.0`（[发行流 #46419550958](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/actions/runs/46419550958) 全部 12 项任务通过，覆盖双架构测试/审计、四平台便携构建、双架构 Docker 镜像、17 项资产发布及 macOS/Windows 四项标准公开安装入口验收）。公开入口自动化仅覆盖默认目录/端口、标准命令、工作台 Cookie 与受保护 API，不扩大为完整 GUI、Magpie 真实推理或真实付费多引擎 API 验收。Docker 继续使用管理员账号登录；便携本机单人模式保留已有账号和数据。
+> **v0.2.0 已正式发布**：免 Docker 便携版与双架构 Docker 镜像均已更新至 `v0.2.0`（[发行流 #46419550958](https://github.com/Mellowing-Potato/yanji-geo-saas/actions/runs/46419550958) 全部 12 项任务通过，覆盖双架构测试/审计、四平台便携构建、双架构 Docker 镜像、17 项资产发布及 macOS/Windows 四项标准公开安装入口验收）。公开入口自动化仅覆盖默认目录/端口、标准命令、工作台 Cookie 与受保护 API，不扩大为完整 GUI、Magpie 真实推理或真实付费多引擎 API 验收。Docker 继续使用管理员账号登录；便携本机单人模式保留已有账号和数据。
 
 适用于人和编程助手。只操作你准备安装的本机 Docker；不要自行连接服务器。模型 Key 在网页「设置」中填写，不写进 `.env`、命令或安装记录。
 
@@ -8,7 +8,7 @@ Docker 自部署由使用者在自己的设备或服务器上管理，维护者�
 
 `v0.2.0` 已正式发布。免邮箱密码的本机单人流程用于便携版；本页 Docker 安装继续使用本地管理员账号登录。
 
-免 Docker 的本机便携版支持 macOS Apple Silicon、Windows x64 与 Linux x86_64 / ARM64，随包内置 Python 与开源字体，见 [PORTABLE.md](PORTABLE.md) 和 [GitHub Release v0.2.0](https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/tag/v0.2.0)；本页 Docker 安装、备份恢复与开发流程继续适用。
+免 Docker 的本机便携版支持 macOS Apple Silicon、Windows x64 与 Linux x86_64 / ARM64，随包内置 Python 与开源字体，见 [PORTABLE.md](PORTABLE.md) 和 [GitHub Release v0.2.0](https://github.com/Mellowing-Potato/yanji-geo-saas/releases/tag/v0.2.0)；本页 Docker 安装、备份恢复与开发流程继续适用。
 
 ## 1. 准备
 
@@ -28,7 +28,7 @@ docker compose version
 最短路径，先克隆并进入仓库目录再运行（避免在主目录直接执行提示找不到 `scripts/install.sh`）：
 
 ```sh
-git clone https://github.com/Mellowing-Potato/Potato-GEO-SaaS.git yanji
+git clone https://github.com/Mellowing-Potato/yanji-geo-saas.git yanji
 cd yanji
 ./scripts/install.sh
 ```

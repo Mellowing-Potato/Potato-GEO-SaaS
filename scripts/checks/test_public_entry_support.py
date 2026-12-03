@@ -92,7 +92,7 @@ class FakePath:
 class PublicEntrySupportTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ, {'GITHUB_ACTIONS':'true', 'RUNNER_ENVIRONMENT':'github-hosted',
-            'GITHUB_REPOSITORY':'Mellowing-Potato/Potato-GEO-SaaS', 'RUNNER_OS':'macOS'}))
+            'GITHUB_REPOSITORY':'Mellowing-Potato/yanji-geo-saas', 'RUNNER_OS':'macOS'}))
         self.clock = FakeClock()
         self.enterContext(patch.object(support, 'time', self.clock))
         self.state = {'identity':(1,2), 'data':ticket(), 'stamp':1}

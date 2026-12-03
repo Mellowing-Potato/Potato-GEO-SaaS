@@ -37,7 +37,7 @@ class WindowsBootstrapAndRootInstallersTest(unittest.TestCase):
             installer_sha = '1' * 64
             pkg_sha = '2' * 64
             sums.write_text(f'{installer_sha}  install-local.ps1\n{pkg_sha}  yanji-windows-x86_64.zip\n', encoding='utf-8')
-            base_url = 'https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/download/v0.1.1'
+            base_url = 'https://github.com/Mellowing-Potato/yanji-geo-saas/releases/download/v0.1.1'
             info = self.bootstrap_mod['generate'](base_url, sums, tmp_dir)
             ps1_bytes = (tmp_dir / 'get-yanji.ps1').read_bytes()
 
@@ -84,7 +84,7 @@ class WindowsBootstrapAndRootInstallersTest(unittest.TestCase):
         self.assertRegex(pin['tag'], r'^v\d+\.\d+\.\d+$')
         self.assertEqual(
             pin['base_url'],
-            f"https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/download/{pin['tag']}",
+            f"https://github.com/Mellowing-Potato/yanji-geo-saas/releases/download/{pin['tag']}",
         )
         self.assertRegex(pin['manifest_sha256'], r'^[a-f0-9]{64}$')
         self.assertIn(pin['manifest_sha256'], (ROOT / 'PORTABLE.md').read_text(encoding='utf-8'))

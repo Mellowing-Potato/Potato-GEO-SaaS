@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = (ROOT / '.github/workflows/public-entry-verify.yml').read_text(encoding='utf-8')
-REPOSITORY = 'Mellowing-Potato/Potato-GEO-SaaS'
+REPOSITORY = 'Mellowing-Potato/yanji-geo-saas'
 COMMIT = 'a' * 40
 WORKFLOW_COMMIT = 'b' * 40
 VERSION = 'v0.1.1'

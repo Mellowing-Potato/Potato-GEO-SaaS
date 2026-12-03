@@ -19,12 +19,18 @@ class RepositoryExemptionTest(unittest.TestCase):
         return c3.scan(self.root)
 
     def test_exact_public_repository_is_allowed(self):
-        self.assertEqual([], self.scan('https://github.com/Mellowing-Potato/Potato-GEO-SaaS\n'))
+        self.assertEqual([], self.scan('https://github.com/Mellowing-Potato/yanji-geo-saas\n'))
+
+    def test_retired_repository_name_is_rejected(self):
+        self.assertEqual(
+            [{'file': 'README.md', 'line': 1, 'category': 'private-model-protocol'}],
+            self.scan('https://github.com/Mellowing-Potato/Potato-GEO-SaaS\n'),
+        )
 
     def test_same_line_other_forbidden_content_is_rejected(self):
         self.assertEqual(
             [{'file': 'README.md', 'line': 1, 'category': 'private-model-protocol'}],
-            self.scan('Mellowing-Potato/Potato-GEO-SaaS geo-text\n'),
+            self.scan('Mellowing-Potato/yanji-geo-saas geo-text\n'),
         )
 
     def test_non_exempt_content_is_rejected(self):

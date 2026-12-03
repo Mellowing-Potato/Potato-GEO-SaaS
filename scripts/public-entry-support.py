@@ -318,7 +318,7 @@ def wait_for_initial_authorization_settle(instance):
     native opener, renewal, HTTP authorization, deletion or file write is performed here.
     """
     expected = {'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted',
-                'GITHUB_REPOSITORY': 'Mellowing-Potato/Potato-GEO-SaaS'}
+                'GITHUB_REPOSITORY': 'Mellowing-Potato/yanji-geo-saas'}
     if any(os.environ.get(key) != value for key, value in expected.items()) \
             or os.environ.get('RUNNER_OS') not in {'macOS', 'Windows'}:
         raise PublicEntrySupportError('initial_authorization_ci_required')

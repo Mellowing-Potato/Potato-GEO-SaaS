@@ -142,7 +142,7 @@ class PublishedWindowsOnboardingTest(unittest.TestCase):
 
     def test_only_approved_release_url_can_enter_powershell_command(self):
         self.assertEqual(onboarding.release_url(VERSION),
-                         'https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/download/v0.1.1/get-yanji.ps1')
+                         'https://github.com/Mellowing-Potato/yanji-geo-saas/releases/download/v0.1.1/get-yanji.ps1')
         for version in ('../v0.1.1', "v0.1.1';echo test", 'https://example.com/test', 'v0.1.1\n'):
             with self.subTest(version=version), self.assertRaises(onboarding.AcceptanceError):
                 onboarding.release_url(version)

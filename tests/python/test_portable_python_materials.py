@@ -249,7 +249,7 @@ echo json_encode($probe->invoke(null, $argv[2]), JSON_THROW_ON_ERROR);
 
         # Verify one-line release bootstrap generator against the Windows-only SHA256SUMS
         boot_out = self.root / 'boot'
-        res = bootstrap.generate('https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/download/v0.1.0', sums, boot_out)
+        res = bootstrap.generate('https://github.com/Mellowing-Potato/yanji-geo-saas/releases/download/v0.1.0', sums, boot_out)
         sh_file = boot_out / 'get-yanji.sh'
         ps1_file = boot_out / 'get-yanji.ps1'
         self.assertFalse(sh_file.exists())
@@ -309,14 +309,14 @@ echo json_encode($probe->invoke(null, $argv[2]), JSON_THROW_ON_ERROR);
 
         # Windows-only merge works without requiring install-local.sh
         win_only = self.root / 'merged-win-only'
-        win_res = merger.merge_release_dirs([win_dir], win_only, 'https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/download/v0.1.0')
+        win_res = merger.merge_release_dirs([win_dir], win_only, 'https://github.com/Mellowing-Potato/yanji-geo-saas/releases/download/v0.1.0')
         self.assertTrue((win_only / 'get-yanji.ps1').is_file())
         self.assertFalse((win_only / 'get-yanji.sh').exists())
         self.assertIn(win_res['manifest_sha256'], (win_only / 'get-yanji.ps1').read_text(encoding='utf-8'))
 
         # Combined Windows + macOS merge generates both pinned bootstrappers
         combined = self.root / 'merged-all'
-        all_res = merger.merge_release_dirs([win_dir, mac_dir], combined, 'https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/download/v0.1.0')
+        all_res = merger.merge_release_dirs([win_dir, mac_dir], combined, 'https://github.com/Mellowing-Potato/yanji-geo-saas/releases/download/v0.1.0')
         self.assertEqual(
             ['install-local.ps1', 'install-local.sh', 'yanji-macos-arm64.tar.gz', 'yanji-windows-x86_64.zip'],
             all_res['files'],

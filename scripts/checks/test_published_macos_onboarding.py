@@ -123,7 +123,7 @@ class PublishedMacosOnboardingTest(unittest.TestCase):
         with self.assertRaisesRegex(onboarding.AcceptanceError, 'default_port_already_in_use'):
             onboarding.preflight(VERSION)
         self.assertEqual(onboarding.release_url(VERSION),
-                         'https://github.com/Mellowing-Potato/Potato-GEO-SaaS/releases/download/v0.1.1/get-yanji.sh')
+                         'https://github.com/Mellowing-Potato/yanji-geo-saas/releases/download/v0.1.1/get-yanji.sh')
         for version in ('../v0.1.1', 'v0.1.1;echo test', 'https://example.com/test', 'v0.1.1\n'):
             with self.subTest(version=version), self.assertRaises(onboarding.AcceptanceError):
                 onboarding.release_url(version)

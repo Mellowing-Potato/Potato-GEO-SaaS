@@ -19,7 +19,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REPOSITORY = 'Mellowing-Potato/Potato-GEO-SaaS'
+REPOSITORY = 'Mellowing-Potato/yanji-geo-saas'
 PORT = 8000
 
 

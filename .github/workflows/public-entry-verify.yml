@@ -46,7 +46,7 @@ jobs:
           import re
           import subprocess
 
-          REPOSITORY = 'Mellowing-Potato/Potato-GEO-SaaS'
+          REPOSITORY = 'Mellowing-Potato/yanji-geo-saas'
           WORKFLOW_REF = REPOSITORY + '/.github/workflows/public-entry-verify.yml@refs/heads/main'
 
           class GuardError(Exception):
@@ -134,7 +134,7 @@ jobs:
                   for arguments in (
                       ['git', 'init', '.'],
                       ['git', '-c', 'protocol.version=2', 'fetch', '--no-tags', '--depth=1',
-                       'https://github.com/Mellowing-Potato/Potato-GEO-SaaS.git', sha],
+                       'https://github.com/Mellowing-Potato/yanji-geo-saas.git', sha],
                       ['git', 'switch', '--detach', 'FETCH_HEAD'],
                   ):
                       subprocess.run(arguments, stdin=subprocess.DEVNULL, capture_output=True,
