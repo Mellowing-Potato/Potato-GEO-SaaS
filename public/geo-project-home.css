@@ -176,9 +176,46 @@
 .pr-delta-up { color: var(--md-success-ink); font-weight: var(--md-weight-semibold); }
 .pr-delta-down { color: var(--md-danger-ink); font-weight: var(--md-weight-semibold); }
 
+/* GEO-05: Brand fact cards & deterministic hallucination audit inside project home. */
+.fc-head-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--md-space-2); }
+.fc-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--md-space-2); }
+.fc-body { display: grid; gap: var(--md-space-4); padding: var(--md-space-4) var(--md-space-5); }
+.fc-intro { margin: 0; color: var(--md-text-secondary); font-size: var(--md-fs-compact); line-height: var(--md-leading-ui); }
+.fc-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 196px), 1fr)); gap: var(--md-space-3); }
+.fc-kpi-card { display: grid; gap: var(--md-space-1); padding: var(--md-space-3); border: 1px solid var(--md-border-subtle); border-radius: var(--md-radius-sm); background: var(--md-surface-soft); min-width: 0; }
+.fc-kpi-label { font-size: var(--md-fs-xs); color: var(--md-text-muted); }
+.fc-kpi-value { font-size: var(--md-fs-md); font-weight: var(--md-weight-semibold); color: var(--md-text-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fc-kpi-sub { font-size: var(--md-fs-xs); color: var(--md-text-secondary); overflow-wrap: anywhere; }
+.fc-module { display: grid; gap: var(--md-space-3); padding: var(--md-space-4); border: 1px solid var(--md-border); border-radius: var(--md-radius-md); background: var(--md-surface); }
+.fc-module-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--md-space-2); }
+.fc-module-title { margin: 0; font: var(--md-type-section); color: var(--md-text-strong); }
+.fc-form, .fc-audit-form { display: grid; gap: var(--md-space-3); }
+.fc-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 196px), 1fr)); gap: var(--md-space-3); align-items: end; }
+.fc-submit-slot { display: flex; align-items: flex-end; }
+.fc-more-details { margin-top: 0; }
+.fc-more-body { display: grid; gap: var(--md-space-3); padding-top: var(--md-space-3); }
+.fc-checkbox-row { display: flex; align-items: flex-start; gap: var(--md-space-2); font-size: var(--md-fs-compact); color: var(--md-text-secondary); cursor: pointer; }
+.fc-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--md-space-3); padding-top: var(--md-space-2); border-top: 1px solid var(--md-border-subtle); }
+.fc-filter-select { max-width: 260px; }
+.fc-cards-list, .fc-conflicts-list, .fc-audit-result { display: grid; gap: var(--md-space-3); }
+.fc-card, .fc-conflict-card { display: grid; gap: var(--md-space-2); padding: var(--md-space-3) var(--md-space-4); border: 1px solid var(--md-border); border-radius: var(--md-radius-sm); background: var(--md-surface-soft); }
+.fc-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--md-space-2); }
+.fc-card-badges, .fc-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--md-space-2); }
+.fc-card-claim { font-size: var(--md-fs-compact); color: var(--md-text-strong); overflow-wrap: anywhere; }
+.fc-card-meta, .fc-hint { font-size: var(--md-fs-xs); color: var(--md-text-muted); overflow-wrap: anywhere; }
+.fc-history-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--md-space-3); padding: var(--md-space-3); border-bottom: 1px solid var(--md-border-subtle); background: var(--md-surface); }
+.fc-history-row:last-child { border-bottom: 0; }
+.fc-history-row.is-active { background: var(--md-primary-soft); }
+.fc-history-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--md-space-2); min-width: 0; font-size: var(--md-fs-compact); }
+.fc-excerpt { margin: 0; padding: var(--md-space-2) var(--md-space-3); border-left: 3px solid var(--md-primary-border); background: var(--md-surface); font-size: var(--md-fs-compact); color: var(--md-text-secondary); overflow-wrap: anywhere; }
+.fc-review-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--md-space-2); padding-top: var(--md-space-2); border-top: 1px solid var(--md-border-subtle); }
+.fc-review-select { max-width: 200px; }
+.fc-review-note { flex: 1 1 220px; min-width: 0; }
+
 @media (max-width: 640px) {
   .onboarding-guide { padding: 16px; }
   .pj-day1-body { padding: 16px; }
   .sa-body { padding: var(--md-space-4); }
   .pr-body { padding: var(--md-space-4); }
+  .fc-body { padding: var(--md-space-4); }
 }
