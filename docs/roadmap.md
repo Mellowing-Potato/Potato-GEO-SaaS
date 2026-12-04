@@ -11,7 +11,8 @@
 - [x] **R2 上手说明**：README 增加三分钟上手流程、SEO/GEO 检索结构与界面截图位置说明；新增英文 README（`README.en.md`），内容与中文版一致，不新增承诺。
 - [x] **R3 Issue 与 PR 模板**：缺陷、功能建议两个 Issue 模板和一个 PR 模板；PR 模板把“跑过的检查”和“没跑的检查”设为必填。
   - 已新增 `.github/ISSUE_TEMPLATE/{bug_report.yml,feature_request.yml,config.yml}`、`.github/PULL_REQUEST_TEMPLATE.md`、`scripts/checks/pr_body.py`、`.github/workflows/pr-body-check.yml` 及对应纯标准库回归测试 `scripts/checks/test_templates_and_pr_body.py`；本地模板/校验单测、YAML 语法与隐私/C1–C3 检查已通过，GitHub 网页端表单渲染与真实 PR 触发待推仓开 PR 后实测确认。
-- [ ] **R4 清理停用代码**：README 已说明没有充值和订购功能。核对 `app/Services` 下计费和旧账号对接相关目录是否仍被引用；确认无引用的删除，仍被引用的在 PR 里列出引用位置，不强行删除。
+- [x] **R4 清理停用代码**：README 已说明没有充值和订购功能。核对 `app/Services` 下计费和旧账号对接相关目录是否仍被引用；确认无引用的删除，仍被引用的在 PR 里列出引用位置，不强行删除。
+  - 已全量核对 `app/Services/Billing/`（13 个文件：BYOK 模型用量记录与未知调用结果防重发/恢复链）、`app/Services/Account/AccountDeletionService.php`（本地账号注销与 `geo:account-purge` 每日排程）及 `app/Services/Auth/LocalAccounts.php`（本地账号与会话/便携认证），15/15 均存在真实生产代码引用；旧商业计费与旧外部账号绑定已无业务实现残留（`c1`–`c3` 静态扫描 0 命中），全 `app/Services/` 目录 0 个零引用类文件。依本项要求不强行删除，完整引用位置已列于提交与 PR 说明中。
 
 ## 功能
 
