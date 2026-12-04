@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全漏洞私密报告 / Report a Security Vulnerability
+    url: https://github.com/Mellowing-Potato/yanji-geo-saas/security/advisories/new
+    about: 跨工作区访问、凭据泄露、出站绕过、未知调用重发等安全问题请走私密通道，切勿提交公开 Issue。
+  - name: 安装与使用文档 / Documentation & FAQ
+    url: https://github.com/Mellowing-Potato/yanji-geo-saas#常见问题-faq
+    about: 安装、便携版命令与模型配置请先查看 README / PORTABLE.md / INSTALL.md（Issue 不提供免费部署咨询）。
