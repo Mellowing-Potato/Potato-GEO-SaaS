@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\V1\PromptController;
 use App\Http\Controllers\Api\V1\UrlImportController;
 use App\Http\Controllers\Api\V1\PlatformOperationsController;
 use App\Http\Controllers\Api\V1\PlatformSensitiveWordController;
+use App\Http\Controllers\Api\V1\ProjectBrandFactCardController;
 use App\Http\Controllers\Api\V1\ProjectController;
 use App\Http\Controllers\Api\V1\ProjectPeriodicReportController;
 use App\Http\Controllers\Api\V1\ProjectSiteAuditController;
@@ -224,6 +225,44 @@ Route::prefix('v1')
             ->whereNumber('reportId')
             ->whereIn('format', ['html', 'csv', 'json'])
             ->middleware('can:project:view', 'scope:projects:read');
+
+        // ─── GEO-05：品牌事实卡与幻觉确定性核查（零额外模型调用、私有导出边界与人工复核）───
+        Route::get('projects/{projectId}/fact-cards', [ProjectBrandFactCardController::class, 'index'])
+            ->whereNumber('projectId')
+            ->middleware('can:project:view', 'scope:projects:read');
+        Route::get('projects/{projectId}/fact-cards/export/{format}', [ProjectBrandFactCardController::class, 'exportPublic'])
+            ->whereNumber('projectId')
+            ->whereIn('format', ['json', 'markdown'])
+            ->middleware('can:project:view', 'scope:projects:read');
+        Route::post('projects/{projectId}/fact-cards', [ProjectBrandFactCardController::class, 'store'])
+            ->whereNumber('projectId')
+            ->middleware('can:project:create', 'scope:projects:write');
+        Route::patch('projects/{projectId}/fact-cards/{factCardId}', [ProjectBrandFactCardController::class, 'update'])
+            ->whereNumber('projectId')
+            ->whereNumber('factCardId')
+            ->middleware('can:project:create', 'scope:projects:write');
+        Route::post('projects/{projectId}/fact-cards/{factCardId}/review', [ProjectBrandFactCardController::class, 'review'])
+            ->whereNumber('projectId')
+            ->whereNumber('factCardId')
+            ->middleware('can:project:create', 'scope:projects:write');
+        Route::delete('projects/{projectId}/fact-cards/{factCardId}', [ProjectBrandFactCardController::class, 'destroy'])
+            ->whereNumber('projectId')
+            ->whereNumber('factCardId')
+            ->middleware('can:project:create', 'scope:projects:write');
+        Route::get('projects/{projectId}/fact-audits', [ProjectBrandFactCardController::class, 'indexAudits'])
+            ->whereNumber('projectId')
+            ->middleware('can:project:view', 'scope:projects:read');
+        Route::post('projects/{projectId}/fact-audits', [ProjectBrandFactCardController::class, 'runAudit'])
+            ->whereNumber('projectId')
+            ->middleware('can:project:create', 'scope:projects:write');
+        Route::get('projects/{projectId}/fact-audits/{auditRunId}', [ProjectBrandFactCardController::class, 'showAudit'])
+            ->whereNumber('projectId')
+            ->whereNumber('auditRunId')
+            ->middleware('can:project:view', 'scope:projects:read');
+        Route::patch('projects/{projectId}/fact-conflicts/{conflictId}', [ProjectBrandFactCardController::class, 'reviewConflict'])
+            ->whereNumber('projectId')
+            ->whereNumber('conflictId')
+            ->middleware('can:project:create', 'scope:projects:write');
 
         // ─── 项目下的文章 ───
         Route::get('projects/{project}/articles', [ArticleController::class, 'projectArticles'])

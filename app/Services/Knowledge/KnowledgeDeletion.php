@@ -8,7 +8,9 @@ use App\Models\KnowledgeChunk;
 use App\Models\KnowledgeChunkEmbedding;
 use App\Models\KnowledgeDocument;
 use App\Models\KnowledgeEmbeddingReindexRun;
+use App\Models\ProjectBrandFactCard;
 use App\Models\Tenant;
+use App\Services\Geo\FactCards\BrandFactCardService;
 use App\Support\TenantContext;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -33,6 +35,11 @@ final class KnowledgeDeletion
                     $current->update(['status' => 'deleting', 'error_message' => '材料正在删除；若清理未完成，请重试删除。']);
                     $this->removeFiles($current);
                     DB::transaction(function () use ($current, $tenantId) {
+                        BrandFactCardService::detachDeletedKnowledgeDocuments(
+                            $tenantId,
+                            [(int) $current->id],
+                            ProjectBrandFactCard::SOURCE_STATUS_DELETED,
+                        );
                         if (Schema::hasTable('knowledge_chunk_embeddings')) {
                             KnowledgeChunkEmbedding::withoutGlobalScopes()
                                 ->where('tenant_id', $tenantId)
@@ -82,6 +89,13 @@ final class KnowledgeDeletion
                     }
                     DB::transaction(function () use ($current, $documents, $tenantId) {
                         $docIds = $documents->modelKeys();
+                        if ($docIds !== []) {
+                            BrandFactCardService::detachDeletedKnowledgeDocuments(
+                                $tenantId,
+                                array_map('intval', $docIds),
+                                ProjectBrandFactCard::SOURCE_STATUS_DELETED,
+                            );
+                        }
                         if ($docIds !== [] && Schema::hasTable('knowledge_chunk_embeddings')) {
                             KnowledgeChunkEmbedding::withoutGlobalScopes()
                                 ->where('tenant_id', $tenantId)
@@ -152,6 +166,7 @@ final class KnowledgeDeletion
                             'purged_documents_count' => 0,
                             'purged_chunks_count' => 0,
                             'knowledge_bases_retained_count' => $bases->count(),
+                            'affected_fact_cards_count' => 0,
                         ];
                     }
 
@@ -199,7 +214,15 @@ final class KnowledgeDeletion
                     }
                     $this->removeTenantRoot($tenantId, $retryMessage);
 
-                    DB::transaction(function () use ($tenantId, $documentIds): void {
+                    $affectedFactCardsCount = 0;
+                    DB::transaction(function () use ($tenantId, $documentIds, &$affectedFactCardsCount): void {
+                        if ($documentIds !== []) {
+                            $affectedFactCardsCount = BrandFactCardService::detachDeletedKnowledgeDocuments(
+                                $tenantId,
+                                array_map('intval', $documentIds),
+                                ProjectBrandFactCard::SOURCE_STATUS_WORKSPACE_PURGED,
+                            );
+                        }
                         if (Schema::hasTable('knowledge_chunk_embeddings')) {
                             KnowledgeChunkEmbedding::withoutGlobalScopes()
                                 ->where('tenant_id', $tenantId)
@@ -224,6 +247,7 @@ final class KnowledgeDeletion
                         'purged_documents_count' => $purgedDocumentsCount,
                         'purged_chunks_count' => $purgedChunksCount,
                         'knowledge_bases_retained_count' => $bases->count(),
+                        'affected_fact_cards_count' => $affectedFactCardsCount,
                     ];
                 }
             ));

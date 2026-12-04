@@ -29,6 +29,7 @@
 - [x] **R10 复制链接缺失浏览器接口时不得误报成功**：`e666261` 新增、`9042903` 保留的 URL 导入详情复制处理，在 `navigator.clipboard` 不存在时仍提示“已复制”。先用真实处理器固定接口缺失、`writeText` 拒绝及成功三种情况；缺失或拒绝时提供手动复制提示，只有确实完成复制才提示成功。接口缺失用例必须在当前旧实现上因误报成功而失败；不改动源站直达、详情查看及协议过滤边界。
   - 已随 `156ebaf`（PR #35）在 `public/geo-entry-url-import-detail.js` 校验 `typeof clipboard?.writeText === "function"` 并在 `tests/js/url-import-link-summary.test.mjs` 固定接口缺失、方法缺失/不可调用、`writeText` 拒绝、异步成功及成功后失败回退用例；本轮实跑 `node tests/js/url-import-link-summary.test.mjs` 6/6 通过，并在内存还原旧 `navigator.clipboard?.writeText` 确认缺失接口会误报“已复制”；真实桌面浏览器手工点击未跑。
 - [x] **R11 固定分页测试的时间基准**：`tests/Feature/KnowledgePaginationContractTest.php:129` 的 `document()` 仍在循环中调用 `now()->subSeconds($index)`，存在与 `AiVisibilitySourceOverviewTest`（`9ca09ec` 修复前）相同的跨整秒时钟排序抖动隐患。在 `setUp()` 锚定固定 `CarbonImmutable` 时间基准，保留全部既有分页、跨项目与跨租户边界断言。
+- [x] **GEO-05 品牌事实卡与幻觉确定性核查（一期）**：新增项目级品牌事实卡（主语/谓语/值/数值单位/别名/常见误述、自报与第三方证据分层、有效期与人工审批、公开脱敏导出）、零额外模型费用的确定性规则幻觉核查（官网域名、数字单位、资质与禁用误述；未提及=未覆盖、证据不足=待核实、疑似错误由人工最终确认）、与 R5 向量重建/R6 工作区清空联动，以及项目主页独立工作区面板与回归测试；本地 JS 回归与隐私/C1–C3 静态检查已通过，PHP 双库自动化（SQLite + PostgreSQL）留待 CI 实跑，真实桌面浏览器手工走查与真实外部监测样本现场复核待验收。
 
 ## TASK-002 便携部署（本地开发顺序）
 

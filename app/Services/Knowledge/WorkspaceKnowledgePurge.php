@@ -7,6 +7,7 @@ use App\Models\KnowledgeChunk;
 use App\Models\KnowledgeDocument;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Geo\FactCards\BrandFactCardService;
 use App\Support\TenantContext;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
@@ -77,6 +78,7 @@ final class WorkspaceKnowledgePurge
                 'processing_documents_count' => $documents->whereIn('status', ['pending', 'processing'])->count(),
                 'deleting_documents_count' => $documents->where('status', 'deleting')->count(),
                 'chunks_count' => $chunksCount,
+                'affected_fact_cards_count' => BrandFactCardService::countKnowledgeBackedCardsForTenant($tenantId),
             ],
             'confirm_text' => $confirmText,
             'confirmation_token' => $this->issueConfirmationToken($tenantId, (int) $actor->id, $confirmText, $expiresAt),

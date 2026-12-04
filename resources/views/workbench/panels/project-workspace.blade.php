@@ -407,6 +407,206 @@
                             </div>
                         </div>
                     </section>
+                    <section class="md-panel fc-panel" id="projectFactCardsSection" aria-labelledby="projectFactCardsTitle">
+                        <div class="md-panel-head">
+                            <div class="fc-head-title">
+                                <h2 id="projectFactCardsTitle">品牌事实卡与幻觉核查</h2>
+                                <span class="md-badge md-badge--neutral">确定性规则 · 零模型费</span>
+                            </div>
+                            <div class="fc-head-actions">
+                                <button class="md-btn md-btn--secondary md-btn--sm" id="factCardsExportJsonButton" type="button">导出公开 JSON</button>
+                                <button class="md-btn md-btn--secondary md-btn--sm" id="factCardsExportMdButton" type="button">导出公开 Markdown</button>
+                                <button class="md-btn md-btn--ghost md-btn--sm" id="factCardsReloadButton" type="button">刷新</button>
+                            </div>
+                        </div>
+                        <div class="md-panel-body fc-body">
+                            <p class="fc-intro">沉淀经人工审批、带证据来源与有效期的品牌结构化事实卡，对本项目已保存的 AI 监测回答执行确定性规则比对（官网、价格/参数数值、资质与常见误述）。未提及记为「未覆盖」绝不判错，疑似错误最终由人工复核确认。</p>
+
+                            <div class="fc-kpi-grid" id="factCardsSummaryGrid"></div>
+
+                            <section class="fc-module" aria-labelledby="factCardFormTitle">
+                                <div class="fc-module-head">
+                                    <h3 class="fc-module-title" id="factCardFormTitle">① 品牌事实卡登记与审批</h3>
+                                    <button class="md-btn md-btn--ghost md-btn--sm" id="factCardCancelEditButton" type="button" hidden>取消编辑</button>
+                                </div>
+                                <form class="fc-form" id="factCardForm">
+                                    <input id="factCardEditingId" name="editing_id" type="hidden" value="">
+                                    <div class="fc-form-grid">
+                                        <div class="md-field">
+                                            <label class="md-field-label" for="factCardTypeSelect">事实类型 <span class="req">*</span></label>
+                                            <select class="md-input" id="factCardTypeSelect" name="fact_type" required>
+                                                <option value="official_website">官网与域名</option>
+                                                <option value="pricing">价格与收费</option>
+                                                <option value="product_scope">产品范围</option>
+                                                <option value="qualification">资质与认证</option>
+                                                <option value="target_audience">适用对象</option>
+                                                <option value="metric_claim">关键参数</option>
+                                                <option value="brand_identity">品牌身份</option>
+                                                <option value="custom">自定义事实</option>
+                                            </select>
+                                        </div>
+                                        <div class="md-field">
+                                            <label class="md-field-label" for="factCardSubjectInput">主语（品牌/产品） <span class="req">*</span></label>
+                                            <input class="md-input" id="factCardSubjectInput" name="subject" type="text" maxlength="200" required placeholder="例如：青岚协作">
+                                        </div>
+                                        <div class="md-field">
+                                            <label class="md-field-label" for="factCardPredicateInput">谓语/属性 <span class="req">*</span></label>
+                                            <input class="md-input" id="factCardPredicateInput" name="predicate" type="text" maxlength="200" required placeholder="例如：官方网站 / 起步价格 / ISO 认证">
+                                        </div>
+                                    </div>
+                                    <div class="fc-form-grid">
+                                        <div class="md-field fc-field-wide">
+                                            <label class="md-field-label" for="factCardValueInput">规范事实值 <span class="req">*</span></label>
+                                            <input class="md-input" id="factCardValueInput" name="fact_value" type="text" maxlength="2000" required placeholder="例如：https://qinglan.example.com 或 999 元/年">
+                                        </div>
+                                        <div class="md-field">
+                                            <label class="md-field-label" for="factCardNumericInput">结构化数值（选填）</label>
+                                            <input class="md-input md-input--mono" id="factCardNumericInput" name="numeric_value" type="number" step="any" placeholder="例如：999">
+                                        </div>
+                                        <div class="md-field">
+                                            <label class="md-field-label" for="factCardUnitInput">单位（选填）</label>
+                                            <input class="md-input" id="factCardUnitInput" name="unit" type="text" maxlength="60" placeholder="例如：元/年、天、维">
+                                        </div>
+                                    </div>
+                                    <div class="fc-form-grid">
+                                        <div class="md-field">
+                                            <label class="md-field-label" for="factCardEvidenceTierSelect">证据层级</label>
+                                            <select class="md-input" id="factCardEvidenceTierSelect" name="evidence_tier">
+                                                <option value="self_reported">品牌自报证据</option>
+                                                <option value="third_party">第三方独立证据</option>
+                                                <option value="none">暂无证据（仅存草稿，不可审批）</option>
+                                            </select>
+                                        </div>
+                                        <div class="md-field">
+                                            <label class="md-field-label" for="factCardEvidenceUrlInput">公开证据 URL（选填）</label>
+                                            <input class="md-input md-input--mono" id="factCardEvidenceUrlInput" name="evidence_url" type="text" inputmode="url" maxlength="2000" placeholder="https://example.com/about">
+                                        </div>
+                                        <div class="md-field">
+                                            <label class="md-field-label" for="factCardEvidenceDocSelect">或绑定本项目知识库文档（选填）</label>
+                                            <select class="md-input" id="factCardEvidenceDocSelect" name="evidence_document_id">
+                                                <option value="">不绑定知识库文档</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <div class="fc-form-grid">
+                                        <div class="md-field">
+                                            <label class="md-field-label" for="factCardEffectiveFromInput">生效日期（选填）</label>
+                                            <input class="md-input md-input--mono" id="factCardEffectiveFromInput" name="effective_from" type="date">
+                                        </div>
+                                        <div class="md-field">
+                                            <label class="md-field-label" for="factCardExpiresAtInput">有效期截止（选填，过期自动停用）</label>
+                                            <input class="md-input md-input--mono" id="factCardExpiresAtInput" name="expires_at" type="date">
+                                        </div>
+                                        <div class="md-field">
+                                            <label class="md-field-label" for="factCardLocaleInput">语言</label>
+                                            <input class="md-input md-input--mono" id="factCardLocaleInput" name="locale" type="text" maxlength="24" value="zh-CN">
+                                        </div>
+                                    </div>
+                                    <details class="pj-more-fields fc-more-details" id="factCardMoreDetails">
+                                        <summary class="pj-more-summary">
+                                            <span class="pj-more-title">别名、常见误述与证据摘录（选填 · 提升规则比对精度）</span>
+                                            <span class="pj-more-hint">每行或逗号分隔；常见误述命中品牌所在句将直接触发疑似错误</span>
+                                        </summary>
+                                        <div class="pj-more-body fc-more-body">
+                                            <div class="fc-form-grid">
+                                                <div class="md-field">
+                                                    <label class="md-field-label" for="factCardAliasesInput">主语/品牌别名（选填）</label>
+                                                    <textarea class="md-textarea" id="factCardAliasesInput" name="aliases" rows="2" placeholder="每行一个别名"></textarea>
+                                                </div>
+                                                <div class="md-field">
+                                                    <label class="md-field-label" for="factCardForbiddenClaimsInput">已知常见误述 / 禁用说法（选填）</label>
+                                                    <textarea class="md-textarea" id="factCardForbiddenClaimsInput" name="forbidden_claims" rows="2" placeholder="例如：按月付费订阅、提供云端代管 SaaS"></textarea>
+                                                </div>
+                                            </div>
+                                            <div class="md-field">
+                                                <label class="md-field-label" for="factCardExcerptInput">人工确认的依据原文摘录（选填）</label>
+                                                <textarea class="md-textarea" id="factCardExcerptInput" name="evidence_excerpt" rows="2" maxlength="2000" placeholder="摘录关键原文句子，便于复核对照"></textarea>
+                                            </div>
+                                        </div>
+                                    </details>
+                                    <label class="fc-checkbox-row" for="factCardPublicExportCheck">
+                                        <input id="factCardPublicExportCheck" name="is_public_exportable" type="checkbox">
+                                        <span>允许包含在「可公开事实卡」导出中（默认私有；仅勾选且审批未过期的卡片会导出，不含私有知识库文档 ID）</span>
+                                    </label>
+                                    <div class="md-formfoot">
+                                        <button class="md-btn md-btn--primary" id="factCardSubmitButton" type="submit">保存事实卡草稿</button>
+                                        <p class="md-status" id="factCardFormMessage" role="status" aria-live="polite"></p>
+                                    </div>
+                                </form>
+
+                                <div class="fc-filter-bar">
+                                    <label class="md-field-label" for="factCardsStatusFilter">筛选事实卡状态</label>
+                                    <select class="md-input fc-filter-select" id="factCardsStatusFilter">
+                                        <option value="all">全部状态</option>
+                                        <option value="active">生效真值（已审批未过期）</option>
+                                        <option value="draft">草稿</option>
+                                        <option value="needs_revalidation">来源撤除 · 待重新核验</option>
+                                        <option value="expired">已过期</option>
+                                        <option value="archived">已归档</option>
+                                    </select>
+                                    <p class="md-status" id="factCardsExportMessage" role="status" aria-live="polite"></p>
+                                </div>
+
+                                <div class="md-empty md-empty--sm" id="factCardsEmptyState">
+                                    <div class="md-empty-title">当前项目还没有品牌事实卡</div>
+                                    <p>建议先录入 10–20 条核心事实（官网、价格、产品范围、资质有效期），附证据审批后即可一键核查 AI 回答幻觉。</p>
+                                </div>
+                                <div class="fc-cards-list" id="factCardsList" hidden></div>
+                            </section>
+
+                            <section class="fc-module" aria-labelledby="factAuditModuleTitle">
+                                <div class="fc-module-head">
+                                    <h3 class="fc-module-title" id="factAuditModuleTitle">② AI 回答确定性幻觉核查与人工复核</h3>
+                                    <span class="md-badge md-badge--neutral">0 次额外模型调用</span>
+                                </div>
+                                <form class="fc-audit-form" id="factAuditForm">
+                                    <div class="fc-form-grid">
+                                        <div class="md-field">
+                                            <label class="md-field-label" for="factAuditBatchInput">限定监测批次 ID（选填）</label>
+                                            <input class="md-input md-input--mono" id="factAuditBatchInput" name="batch_id" type="text" maxlength="120" placeholder="留空则核查本项目最近已完成的监测回答">
+                                        </div>
+                                        <div class="md-field">
+                                            <label class="md-field-label" for="factAuditEngineInput">限定引擎标识（选填）</label>
+                                            <input class="md-input md-input--mono" id="factAuditEngineInput" name="engine_key" type="text" maxlength="64" placeholder="例如：volces / bailian / openai">
+                                        </div>
+                                        <div class="fc-submit-slot">
+                                            <button class="md-btn md-btn--primary" id="factAuditRunButton" type="submit">执行确定性规则核查</button>
+                                        </div>
+                                    </div>
+                                    <p class="md-status" id="factAuditMessage" role="status" aria-live="polite"></p>
+                                </form>
+
+                                <div class="fc-history-block" id="factAuditHistoryWrap" hidden>
+                                    <div class="md-history">
+                                        <div class="md-history-head">本项目历史幻觉核查批次</div>
+                                        <div id="factAuditHistoryList"></div>
+                                    </div>
+                                </div>
+
+                                <div class="md-empty md-empty--sm" id="factAuditEmptyState">
+                                    <div class="md-empty-title">尚未执行品牌幻觉核查</div>
+                                    <p>审批至少一条有效事实卡并完成 AI 可见性监测采样后，点击上方按钮即可生成冲突卡与纠偏建议。</p>
+                                </div>
+
+                                <div class="fc-audit-result" id="factAuditResultWrap" hidden>
+                                    <div class="md-note" id="factAuditDisclaimers"></div>
+                                    <div class="fc-kpi-grid" id="factAuditMetricsGrid"></div>
+                                    <div class="fc-filter-bar">
+                                        <label class="md-field-label" for="factConflictVerdictFilter">核查结果筛选</label>
+                                        <select class="md-input fc-filter-select" id="factConflictVerdictFilter">
+                                            <option value="actionable">疑似错误 + 待核实</option>
+                                            <option value="suspected_error">仅疑似错误</option>
+                                            <option value="needs_verification">仅待核实</option>
+                                            <option value="consistent">仅规则一致</option>
+                                            <option value="not_mentioned">仅未提及（未覆盖）</option>
+                                            <option value="all">全部明细</option>
+                                        </select>
+                                    </div>
+                                    <div class="fc-conflicts-list" id="factConflictsList"></div>
+                                </div>
+                            </section>
+                        </div>
+                    </section>
                     <section class="md-panel" aria-labelledby="projectHomeActivityTitle">
                         <div class="md-panel-head"><h2 id="projectHomeActivityTitle">最近动态</h2><a class="md-link" href="#asset">全部报告与文章 →</a></div>
                         <ol class="timeline" id="projectHomeActivity" hidden></ol>
